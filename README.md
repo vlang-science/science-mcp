@@ -115,9 +115,25 @@ fn main() {
 }
 ```
 
+## Run as an MCP server
+
+Build the standalone server entrypoint and point any MCP client at it:
+
+```bash
+v -prod -o science-mcp examples/stdio_server/main.v
+./science-mcp --stdio            # MCP over stdio
+./science-mcp --http 127.0.0.1:8080  # Streamable HTTP on loopback
+```
+
+Client configuration (stdio transport):
+
+```json
+{ "command": "science-mcp", "args": ["--stdio"] }
+```
+
 ## Examples &amp; Benchmarks
 
-- Runnable examples (`examples/`): `examples/stdio_roundtrip`, `examples/http_origin_and_tools`,
+- Runnable examples (`examples/`): `examples/stdio_server`, `examples/stdio_roundtrip`, `examples/http_origin_and_tools`,
   `examples/skills_and_resources`
 - Single-core `-prod` benchmarks (`taskset -c 0`): [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md)
   (`python3 benchmarks/run_benchmarks.py`)
