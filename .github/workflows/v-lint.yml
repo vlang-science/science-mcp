@@ -96,7 +96,7 @@ jobs:
       - name: Setup V
         uses: vlang/setup-v@39e85ebb450a46c4411a8c23f3fd241e354bdc62
         with:
-          version: 60dc7622e6bc12996707172281b0e2dc8ee8445a
+          version: 2ff4c3d01a9ea175e91a617c0330681a184a3760
 
       - name: Setup V modules and science_mcp symlink
         run: |
