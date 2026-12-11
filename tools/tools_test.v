@@ -80,6 +80,9 @@ fn test_vdl_query_summary_and_path_traversal_rejection() {
 			assert false, 'expected path traversal `${bad_path}` to be rejected'
 		}
 	}
+	if _ := run_vdl_query_summary('{"path":"etc/passwd"}', default_tool_policy('/')) {
+		assert false, 'expected filesystem root `/` workspace_root to be rejected'
+	}
 }
 
 fn test_vql_simulate_circuit_bounds_and_clifford_gate_check() {

@@ -29,9 +29,9 @@
 
 Native [Model Context Protocol](https://modelcontextprotocol.io/) server, bounded scientific tool
 suite, read-only ecosystem resources, and reusable agent skills for the Vlang Science stack—built
-directly on V `0.5.3`'s standard-library `vlib/mcp` (`2025-11-25` stateful &amp; `2026-07-28`
-stateless, stdio + Streamable HTTP with `Origin` validation) with **zero arbitrary code execution
-by default**.
+directly on V `0.5.3` (`2ff4c3d`) `vlib/mcp` (`2025-11-25` stateful &amp; `2026-07-28` stateless,
+stdio + Streamable HTTP with `Origin` validation) with **zero arbitrary code execution by
+default**.
 
 ## Honest Maturity &amp; Safety Disclosure
 

@@ -82,6 +82,9 @@ pub fn validate_workspace_path(workspace_root string, rel_path string) !string {
 		}
 	}
 	canon_root := os.real_path(workspace_root).trim_right('/')
+	if canon_root == '' {
+		return error('tools.validate_workspace_path: filesystem root `/` is not an allowed workspace_root')
+	}
 	joined := os.join_path(canon_root, trimmed)
 	if !os.exists(joined) {
 		return error('tools.validate_workspace_path: file `${trimmed}` not found inside workspace_root')
