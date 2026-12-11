@@ -1,0 +1,327 @@
+module resources
+
+import json2 as json
+import mcp
+import os
+
+// ResourcePolicy configures read-only MCP resource discovery across VMODULES roots.
+@[params]
+pub struct ResourcePolicy {
+pub:
+	vmodules_roots []string
+}
+
+// ModuleVersionInfo describes the installed version and maturity status of a Vlang Science module.
+pub struct ModuleVersionInfo {
+pub:
+	repo             string
+	vmod_name        string
+	version          string
+	installed        bool
+	compute_maturity string
+	security_gate    string
+}
+
+// default_vmodules_roots returns the ordered VMODULES search directories.
+pub fn default_vmodules_roots() []string {
+	mut roots := []string{}
+	env_roots := os.getenv('VMODULES')
+	if env_roots.len > 0 {
+		for item in env_roots.split(':') {
+			trimmed := item.trim_space()
+			if trimmed.len > 0 && trimmed !in roots {
+				roots << trimmed
+			}
+		}
+	}
+	home_vmod := os.join_path(os.home_dir(), '.vmodules')
+	if home_vmod !in roots {
+		roots << home_vmod
+	}
+	return roots
+}
+
+fn parse_vmod_field(content string, key string) string {
+	for raw_line in content.split_into_lines() {
+		trimmed := raw_line.trim_space()
+		prefix := '${key}:'
+		if trimmed.starts_with(prefix) {
+			rest := trimmed[prefix.len..].trim_space()
+			if rest.len >= 2 && rest.starts_with("'") && rest.ends_with("'") {
+				return rest[1..rest.len - 1]
+			}
+		}
+	}
+	return ''
+}
+
+fn find_vmod_in_roots(roots []string, candidates []string) (bool, string, string) {
+	for root in roots {
+		for dir_name in candidates {
+			vmod_path := os.join_path(root, dir_name, 'v.mod')
+			if os.is_file(vmod_path) {
+				content := os.read_file(vmod_path) or { continue }
+				name := parse_vmod_field(content, 'name')
+				version := parse_vmod_field(content, 'version')
+				if version.len > 0 {
+					return true, name, version
+				}
+			}
+		}
+	}
+	return false, '', ''
+}
+
+// discover_installed_modules inspects `v.mod` files across `roots` for all Vlang Science modules.
+pub fn discover_installed_modules(roots []string) []ModuleVersionInfo {
+	search_roots := if roots.len > 0 { roots } else { default_vmodules_roots() }
+	specs := [
+		['vsl', 'vsl', 'cpu-verified / gpu-hardware-unverified', 'standard'],
+		['vtl', 'vtl', 'cpu-verified / gpu-hardware-unverified', 'paired-vsl'],
+		['vql', 'vql', 'cpu-pure-v-verified', 'oom-guarded'],
+		['vpqc', 'vpqc', 'cpu-pure-v-isolated', 'draft-unaudited-expert-review-required'],
+		['langchainv', 'langchainv', 'cpu-verified', 'standard'],
+		['vdl', 'vdl', 'cpu-verified', 'bounded-io'],
+		['vsciml', 'vsciml', 'cpu-verified', 'bounded-config'],
+		['vsim', 'vsim', 'cpu-verified', 'simulation-only-default'],
+		['studio', 'studio', 'early-vertical-slice', 'sandbox-policy-default'],
+		['science-mcp', 'science_mcp', 'cpu-verified', 'zero-arbitrary-exec-default'],
+	]
+	mut out := []ModuleVersionInfo{cap: specs.len}
+	for spec in specs {
+		repo := spec[0]
+		expected_name := spec[1]
+		mut candidates := [repo]
+		if expected_name != repo {
+			candidates << expected_name
+		}
+		installed, parsed_name, parsed_ver := find_vmod_in_roots(search_roots, candidates)
+		out << ModuleVersionInfo{
+			repo:             repo
+			vmod_name:        if parsed_name.len > 0 { parsed_name } else { expected_name }
+			version:          if parsed_ver.len > 0 { parsed_ver } else { 'not-installed' }
+			installed:        installed
+			compute_maturity: spec[2]
+			security_gate:    spec[3]
+		}
+	}
+	return out
+}
+
+// ecosystem_matrix_json renders the version-aware `vlang-science://ecosystem/matrix` JSON document.
+pub fn ecosystem_matrix_json(roots []string) string {
+	modules := discover_installed_modules(roots)
+	mut mod_objs := []json.Any{cap: modules.len}
+	for m in modules {
+		mod_objs << json.Any({
+			'repo':             json.Any(m.repo)
+			'vmod_name':        json.Any(m.vmod_name)
+			'version':          json.Any(m.version)
+			'installed':        json.Any(m.installed)
+			'compute_maturity': json.Any(m.compute_maturity)
+			'security_gate':    json.Any(m.security_gate)
+		})
+	}
+	payload := {
+		'ecosystem':        json.Any('vlang-science')
+		'server':           json.Any('science-mcp')
+		'server_version':   json.Any('0.1.0')
+		'protocol_support': json.Any([json.Any('2025-11-25'), json.Any('2026-07-28')])
+		'modules':          json.Any(mod_objs)
+	}
+	return json.encode(payload)
+}
+
+// adrs_index_json renders the read-only `vlang-science://adrs/index` JSON document.
+pub fn adrs_index_json() string {
+	adrs := [
+		json.Any({
+			'id':     json.Any('ADR-001')
+			'title':  json.Any('Ecosystem DAG and Module Boundaries')
+			'status': json.Any('Accepted')
+		}),
+		json.Any({
+			'id':     json.Any('ADR-002')
+			'title':  json.Any('Compute Acceleration and CPU Fallback')
+			'status': json.Any('Accepted')
+		}),
+		json.Any({
+			'id':     json.Any('ADR-003')
+			'title':  json.Any('VQL Quantum Simulation and QEC Architecture')
+			'status': json.Any('Accepted')
+		}),
+		json.Any({
+			'id':     json.Any('ADR-004')
+			'title':  json.Any('VPQC Isolation and NIST Compliance')
+			'status': json.Any('Accepted')
+		}),
+		json.Any({
+			'id':     json.Any('ADR-005')
+			'title':  json.Any('Ecosystem Governance and Repository Creation')
+			'status': json.Any('Accepted')
+		}),
+		json.Any({
+			'id':     json.Any('ADR-006')
+			'title':  json.Any('LangChainV Migration and AI Framework')
+			'status': json.Any('Accepted')
+		}),
+		json.Any({
+			'id':     json.Any('ADR-007')
+			'title':  json.Any('VDL DataFrames and VSciML Architecture')
+			'status': json.Any('Accepted')
+		}),
+		json.Any({
+			'id':     json.Any('ADR-008')
+			'title':  json.Any('Safety, Sandbox, and Actuation Boundaries for Studio, Science MCP, and VSim')
+			'status': json.Any('Accepted')
+		}),
+		json.Any({
+			'id':     json.Any('ADR-009')
+			'title':  json.Any('VPQC Standards Remediation and Expert Review Gate')
+			'status': json.Any('Accepted')
+		}),
+		json.Any({
+			'id':     json.Any('science-mcp/ADR-001')
+			'title':  json.Any('Bounded Typed MCP Tools and Zero Arbitrary Code Execution Default')
+			'status': json.Any('Accepted')
+		}),
+	]
+	return json.encode({
+		'adrs': json.Any(adrs)
+	})
+}
+
+// backends_maturity_json renders the `vlang-science://backends/maturity` JSON document.
+pub fn backends_maturity_json() string {
+	return json.encode({
+		'cpu_reference': json.Any({
+			'status':  json.Any('verified')
+			'details': json.Any('Pure-V, OpenBLAS/LAPACK, and V 0.5.3 stdlib verified in CI')
+		})
+		'gpu_backends':  json.Any({
+			'cuda':   json.Any('hardware-unverified')
+			'vulkan': json.Any('hardware-unverified')
+			'opencl': json.Any('hardware-unverified')
+		})
+		'vpqc_gate':     json.Any({
+			'status':                  json.Any('draft-unaudited')
+			'expert_review_required':  json.Any(true)
+			'runtime_secrets_exposed': json.Any(false)
+		})
+		'vsim_safety':   json.Any({
+			'default_mode':       json.Any('simulation_only')
+			'hardware_actuation': json.Any('disabled')
+		})
+	})
+}
+
+// register_default_resources registers the read-only Vlang Science MCP resources and templates.
+pub fn register_default_resources(mut srv mcp.Server, policy ResourcePolicy) ! {
+	roots := if policy.vmodules_roots.len > 0 {
+		policy.vmodules_roots.clone()
+	} else {
+		default_vmodules_roots()
+	}
+	srv.add_resource(mcp.Resource{
+		uri:         'vlang-science://ecosystem/matrix'
+		name:        'ecosystem-matrix'
+		title:       'Vlang Science Ecosystem Matrix'
+		description: 'Installed v.mod versions, dependency pins, compute maturity tiers, and security gates.'
+		mime_type:   'application/json'
+		annotations: mcp.Annotations{
+			audience: ['user', 'assistant']
+			priority: 0.9
+		}
+	}, fn [roots] (_ mcp.Context, uri string) !mcp.ReadResourceResult {
+		return mcp.ReadResourceResult{
+			contents: [
+				mcp.ResourceContents{
+					uri:       uri
+					mime_type: 'application/json'
+					text:      ecosystem_matrix_json(roots)
+				},
+			]
+		}
+	})!
+
+	srv.add_resource(mcp.Resource{
+		uri:         'vlang-science://adrs/index'
+		name:        'adrs-index'
+		title:       'Vlang Science ADR Index'
+		description: 'Accepted Architecture Decision Records governing ecosystem DAG, safety, and isolation.'
+		mime_type:   'application/json'
+		annotations: mcp.Annotations{
+			audience: ['user', 'assistant']
+			priority: 0.8
+		}
+	}, fn (_ mcp.Context, uri string) !mcp.ReadResourceResult {
+		return mcp.ReadResourceResult{
+			contents: [
+				mcp.ResourceContents{
+					uri:       uri
+					mime_type: 'application/json'
+					text:      adrs_index_json()
+				},
+			]
+		}
+	})!
+
+	srv.add_resource(mcp.Resource{
+		uri:         'vlang-science://backends/maturity'
+		name:        'backends-maturity'
+		title:       'Compute & Cryptography Maturity Disclosure'
+		description: 'Truthful disclosure of CPU verification, hardware-unverified GPU backends, and VPQC expert-review gate.'
+		mime_type:   'application/json'
+		annotations: mcp.Annotations{
+			audience: ['user', 'assistant']
+			priority: 0.95
+		}
+	}, fn (_ mcp.Context, uri string) !mcp.ReadResourceResult {
+		return mcp.ReadResourceResult{
+			contents: [
+				mcp.ResourceContents{
+					uri:       uri
+					mime_type: 'application/json'
+					text:      backends_maturity_json()
+				},
+			]
+		}
+	})!
+
+	srv.add_resource_template(mcp.ResourceTemplate{
+		uri_template: 'vlang-science://module/{name}'
+		name:         'module-info'
+		title:        'Vlang Science Module Info'
+		description:  'Version and maturity lookup template for a Vlang Science module.'
+		mime_type:    'application/json'
+	})!
+}
+
+// register_default_prompts registers safe, bounded workflow planning prompts on `srv`.
+pub fn register_default_prompts(mut srv mcp.Server) ! {
+	srv.add_prompt(mcp.Prompt{
+		name:        'science-workflow-plan'
+		title:       'Vlang Science Workflow Planner'
+		description: 'Structures a safe, bounded scientific computation plan using Science MCP tools.'
+		arguments:   [
+			mcp.PromptArgument{
+				name:        'task'
+				description: 'Scientific computation objective'
+				required:    true
+			},
+		]
+	}, fn (_ mcp.Context, arguments string) !mcp.GetPromptResult {
+		parsed := json.decode[json.Any](if arguments.trim_space() == '' {
+			'{}'
+		} else {
+			arguments
+		}) or { json.Any(map[string]json.Any{}) }
+		task := (parsed.as_map()['task'] or { json.Any('scientific analysis') }).str()
+		return mcp.GetPromptResult{
+			description: 'Bounded Science MCP execution plan'
+			messages:    [
+				mcp.prompt_text_message('user', 'Plan a bounded Vlang Science MCP workflow for: ${task}. Inspect vlang-science://ecosystem/matrix first, respect tool dimension limits (N<=256 linear solve, n_qubits<=14 statevector / <=100 Clifford), and never assume hardware-unverified GPU backends.'),
+			]
+		}
+	})!
+}

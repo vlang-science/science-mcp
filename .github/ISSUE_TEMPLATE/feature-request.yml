@@ -1,0 +1,35 @@
+name: "🚀 Feature Request"
+description: Suggest a new bounded MCP tool, resource, or skill for Science MCP
+title: "(short issue description)"
+labels: [enhancement]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the feature
+      description: A clear and concise description of the proposed capability and target package (`server/`, `tools/`, `resources/`, `skills/`).
+    validations:
+      required: true
+  - type: textarea
+    id: security-bounds
+    attributes:
+      label: Security & Resource Bounds
+      description: Specify explicit JSON Schema caps, memory limits, and how zero arbitrary code execution (`ADR-008`) is preserved.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Design
+      description: Sketch public V APIs and verification strategy.
+    validations:
+      required: false
+  - type: checkboxes
+    id: ack
+    attributes:
+      label: Acknowledgements
+      options:
+        - label: I aligned this scope with `AGENTS.md` and `docs/SECURITY_TOOL_BOUNDARIES.md`
+          required: true
+        - label: I may be able to implement this feature request
+          required: false

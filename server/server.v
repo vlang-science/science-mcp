@@ -1,0 +1,261 @@
+module server
+
+import json2 as json
+import mcp
+import net.http
+import os
+import science_mcp.resources
+import science_mcp.skills
+import science_mcp.tools
+
+// ServerConfig configures a bounded `ScienceMCPServer` built on V `0.5.3` `vlib/mcp`.
+@[params]
+pub struct ServerConfig {
+pub:
+	name                  string = 'science-mcp'
+	version               string = '0.1.0'
+	title                 string = 'Vlang Science MCP Server'
+	description           string = 'Bounded, typed scientific tools, read-only resources, and agent skills for Vlang Science'
+	website_url           string = 'https://vlang-science.github.io/science-mcp/'
+	http_path             string = '/mcp'
+	allowed_origins       []string
+	enable_skills         bool = true
+	enable_directory_read bool = true
+	enable_logging        bool = true
+	workspace_root        string
+	vmodules_roots        []string
+	tool_policy           ?tools.ToolPolicy
+}
+
+// ScienceMCPServer wraps `vlib/mcp` (`2025-11-25` & `2026-07-28`) with bounded scientific tools and zero default arbitrary execution.
+@[heap]
+pub struct ScienceMCPServer {
+pub mut:
+	mcp_server       mcp.Server
+	policy           tools.ToolPolicy
+	registered_tools []string
+}
+
+// new_science_mcp_server constructs and configures a `ScienceMCPServer` with all default bounded tools, resources, prompts, and skills.
+pub fn new_science_mcp_server(cfg ServerConfig) !&ScienceMCPServer {
+	ws_root := if cfg.workspace_root.trim_space() != '' {
+		cfg.workspace_root
+	} else {
+		os.getwd()
+	}
+	vmod_roots := if cfg.vmodules_roots.len > 0 {
+		cfg.vmodules_roots.clone()
+	} else {
+		resources.default_vmodules_roots()
+	}
+	policy := if custom := cfg.tool_policy {
+		tools.ToolPolicy{
+			workspace_root:         if custom.workspace_root.trim_space() != '' {
+				custom.workspace_root
+			} else {
+				ws_root
+			}
+			vmodules_roots:         if custom.vmodules_roots.len > 0 {
+				custom.vmodules_roots
+			} else {
+				vmod_roots
+			}
+			max_matrix_dim:         custom.max_matrix_dim
+			max_ode_steps:          custom.max_ode_steps
+			max_statevector_qubits: custom.max_statevector_qubits
+			max_stabilizer_qubits:  custom.max_stabilizer_qubits
+			max_circuit_gates:      custom.max_circuit_gates
+			max_shots:              custom.max_shots
+			max_pinn_epochs:        custom.max_pinn_epochs
+			max_pinn_collocation:   custom.max_pinn_collocation
+			max_pinn_hidden_dim:    custom.max_pinn_hidden_dim
+			max_sim_steps:          custom.max_sim_steps
+			max_csv_bytes:          custom.max_csv_bytes
+			max_query_rows:         custom.max_query_rows
+		}
+	} else {
+		tools.ToolPolicy{
+			workspace_root: ws_root
+			vmodules_roots: vmod_roots
+		}
+	}
+
+	mut srv := mcp.new_server(
+		name:                  cfg.name
+		version:               cfg.version
+		title:                 cfg.title
+		description:           cfg.description
+		website_url:           cfg.website_url
+		protocol_version:      mcp.protocol_version_2025_11_25
+		supported_versions:    [mcp.protocol_version_2025_11_25, mcp.protocol_version_2026_07_28]
+		instructions:          'Science MCP exposes strictly bounded, typed scientific tools (vsl, vtl, vql, vdl, vsciml, vsim), read-only ecosystem resources, and agent skills. Arbitrary shell or code execution tools are disabled by design.'
+		http_path:             cfg.http_path
+		allowed_origins:       cfg.allowed_origins
+		enable_logging:        cfg.enable_logging
+		enable_skills:         cfg.enable_skills
+		enable_directory_read: cfg.enable_directory_read
+	)
+
+	registered := tools.register_default_tools(mut srv, policy)!
+	for tname in registered {
+		if tools.is_forbidden_exec_tool(tname) {
+			return error('server.new_science_mcp_server: forbidden tool `${tname}` detected')
+		}
+	}
+	resources.register_default_resources(mut srv, vmodules_roots: vmod_roots)!
+	resources.register_default_prompts(mut srv)!
+	if cfg.enable_skills {
+		skills.register_default_skills(mut srv)!
+	}
+
+	return &ScienceMCPServer{
+		mcp_server:       srv
+		policy:           policy
+		registered_tools: registered
+	}
+}
+
+// serve_stdio runs the newline-delimited JSON-RPC stdio transport loop.
+pub fn (mut s ScienceMCPServer) serve_stdio() ! {
+	s.mcp_server.serve_stdio()!
+}
+
+// serve_http runs the Streamable HTTP MCP endpoint on `addr` (recommended `127.0.0.1:<port>`).
+pub fn (mut s ScienceMCPServer) serve_http(addr string) ! {
+	s.mcp_server.serve_http(addr)!
+}
+
+// wait_till_running blocks until the embedded HTTP listener starts accepting connections.
+pub fn (mut s ScienceMCPServer) wait_till_running(params http.WaitTillRunningParams) !int {
+	return s.mcp_server.wait_till_running(params)
+}
+
+// close stops the embedded HTTP listener if active.
+pub fn (mut s ScienceMCPServer) close() {
+	s.mcp_server.close()
+}
+
+// handle_http_request dispatches a single HTTP MCP request (including Origin validation).
+pub fn (mut s ScienceMCPServer) handle_http_request(req http.Request) http.Response {
+	return s.mcp_server.handle_http_request(req)
+}
+
+// http_handler returns an `http.Handler` for mounting Science MCP inside an existing HTTP server.
+pub fn (mut s ScienceMCPServer) http_handler() http.Handler {
+	return s.mcp_server.http_handler()
+}
+
+// list_tool_names returns the registered MCP tool identifiers.
+pub fn (s &ScienceMCPServer) list_tool_names() []string {
+	return s.registered_tools.clone()
+}
+
+// InProcessTransport bridges an `mcp.Client` directly to `ScienceMCPServer` via `handle_http_request` without sockets.
+pub struct InProcessTransport {
+pub mut:
+	server         &ScienceMCPServer
+	http_path      string = '/mcp'
+	stateless_2026 bool
+	session_id     string
+	responses      []string
+	closed         bool
+}
+
+// send dispatches one JSON-RPC message to the in-process `ScienceMCPServer`.
+pub fn (mut t InProcessTransport) send(message string) ! {
+	if t.closed {
+		return error('server.InProcessTransport: transport is closed')
+	}
+	mut header := http.new_header_from_map({
+		http.CommonHeader.content_type: 'application/json'
+		http.CommonHeader.accept:       'application/json, text/event-stream'
+	})
+	if t.stateless_2026 {
+		header.add_custom('MCP-Protocol-Version', mcp.protocol_version_2026_07_28) or {}
+		req_msg := mcp.decode_request(message) or { mcp.Request{} }
+		if req_msg.method != '' {
+			header.add_custom('Mcp-Method', req_msg.method) or {}
+			if req_msg.method in ['tools/call', 'prompts/get'] {
+				p := json.decode[json.Any](req_msg.params) or { json.Any(map[string]json.Any{}) }
+				if name_val := p.as_map()['name'] {
+					header.add_custom('Mcp-Name', name_val.str()) or {}
+				}
+			} else if req_msg.method == 'resources/read' {
+				p := json.decode[json.Any](req_msg.params) or { json.Any(map[string]json.Any{}) }
+				if uri_val := p.as_map()['uri'] {
+					header.add_custom('Mcp-Name', uri_val.str()) or {}
+				}
+			}
+		}
+	} else if t.session_id != '' {
+		header.add_custom('MCP-Session-Id', t.session_id) or {}
+	}
+	req := http.Request{
+		method: .post
+		url:    t.http_path
+		header: header
+		data:   message
+	}
+	resp := t.server.handle_http_request(req)
+	if !t.stateless_2026 {
+		if sid := resp.header.get_custom('MCP-Session-Id') {
+			if sid != '' {
+				t.session_id = sid
+			}
+		}
+	}
+	body := resp.body.trim_space()
+	if body != '' {
+		t.responses << body
+	} else if resp.status_code >= 400 {
+		return error('server.InProcessTransport: HTTP ${resp.status_code} without response body')
+	}
+}
+
+// receive pops the next queued JSON-RPC response from the in-process transport.
+pub fn (mut t InProcessTransport) receive() !string {
+	if t.responses.len == 0 {
+		return error('server.InProcessTransport: no responses queued')
+	}
+	msg := t.responses[0]
+	t.responses = if t.responses.len == 1 {
+		[]string{}
+	} else {
+		t.responses[1..].clone()
+	}
+	return msg
+}
+
+// close marks the in-process transport closed.
+pub fn (mut t InProcessTransport) close() {
+	t.closed = true
+}
+
+// connect_in_process returns an `mcp.Client` (2025-11-25) wired in-process to `ScienceMCPServer`.
+pub fn (mut s ScienceMCPServer) connect_in_process(client_name string, client_version string) mcp.Client {
+	mut transport := &InProcessTransport{
+		server: s
+	}
+	return mcp.new_client(transport, mcp.ClientConfig{
+		client_info: mcp.Implementation{
+			name:    client_name
+			version: client_version
+		}
+	})
+}
+
+// connect_in_process_2026 returns a sessionless `mcp.Client` (2026-07-28) wired in-process to `ScienceMCPServer`.
+pub fn (mut s ScienceMCPServer) connect_in_process_2026(client_name string, client_version string) mcp.Client {
+	mut transport := &InProcessTransport{
+		server:         s
+		stateless_2026: true
+	}
+	return mcp.new_client(transport, mcp.ClientConfig{
+		protocol_version: mcp.protocol_version_2026_07_28
+		stateless_2026:   true
+		client_info:      mcp.Implementation{
+			name:    client_name
+			version: client_version
+		}
+	})
+}

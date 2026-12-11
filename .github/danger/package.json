@@ -1,0 +1,8 @@
+{
+  "name": "science-mcp-danger-checks",
+  "private": true,
+  "description": "Fork-safe Danger.js PR policy checks for vlang-science/science-mcp",
+  "dependencies": {
+    "danger": "14.1.0"
+  }
+}

@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="smcp-title smcp-desc">
+  <title id="smcp-title">Science MCP — Bounded Typed Scientific Model Context Protocol</title>
+  <desc id="smcp-desc">Official V emblem enclosed inside a bounded octagonal protocol frame with four cardinal socket ports and a bidirectional typed tool-bus bridge in cyan, indigo, and emerald on a transparent background.</desc>
+  <defs>
+    <linearGradient id="smcp-v-left" x1="15%" y1="5%" x2="75%" y2="95%">
+      <stop offset="0%" stop-color="#6998D4"/>
+      <stop offset="100%" stop-color="#4A79B8"/>
+    </linearGradient>
+    <linearGradient id="smcp-v-right" x1="85%" y1="5%" x2="25%" y2="95%">
+      <stop offset="0%" stop-color="#516E94"/>
+      <stop offset="100%" stop-color="#3B5373"/>
+    </linearGradient>
+    <linearGradient id="smcp-cyan" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22D3EE"/>
+      <stop offset="100%" stop-color="#0891B2"/>
+    </linearGradient>
+    <linearGradient id="smcp-indigo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+    <linearGradient id="smcp-emerald" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="smcp-oct" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22D3EE"/>
+      <stop offset="50%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+    <linearGradient id="smcp-bus" gradientUnits="userSpaceOnUse" x1="98" y1="304" x2="414" y2="304">
+      <stop offset="0%" stop-color="#22D3EE"/>
+      <stop offset="50%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+
+    <!-- Knockout on V where front bidirectional protocol rails weave across -->
+    <mask id="smcp-v-knockout" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect width="512" height="512" fill="white"/>
+      <g fill="none" stroke="black" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="100" y1="284" x2="404" y2="284"/>
+        <line x1="108" y1="322" x2="412" y2="322"/>
+      </g>
+    </mask>
+
+    <!-- Knockout on back typed schema bus behind V -->
+    <mask id="smcp-back-knockout" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect width="512" height="512" fill="white"/>
+      <g transform="translate(124, 126) scale(0.53)" fill="black" stroke="black" stroke-width="20" stroke-linejoin="round">
+        <path d="M 318.422 453.543 L 463.705 49.541 C 466.168 42.689 462.285 37.693 455.037 38.392 L 340.786 49.398 C 333.539 50.097 325.71 56.246 323.316 63.121 L 188.843 449.216 C 186.447 456.091 190.414 461.673 197.695 461.673 L 308.901 461.673 C 312.541 461.673 316.497 458.893 317.729 455.466 L 318.422 453.543 Z"/>
+        <path d="M 44.963 38.392 L 159.214 49.398 C 166.461 50.097 174.298 56.243 176.704 63.115 L 314.022 455.448 C 315.224 458.885 313.245 461.673 309.604 461.673 L 197.695 461.673 C 190.414 461.673 182.502 456.111 180.038 449.259 L 36.295 49.541 C 33.832 42.689 37.715 37.693 44.963 38.392 Z"/>
+      </g>
+    </mask>
+  </defs>
+
+  <!-- 1. Back bounded schema & cardinal bus axes -->
+  <g mask="url(#smcp-back-knockout)" fill="none" stroke-linecap="round">
+    <line x1="256" y1="68" x2="256" y2="444" stroke="#7B93B2" stroke-width="7.5" stroke-dasharray="10 10" opacity="0.48"/>
+    <line x1="68" y1="256" x2="444" y2="256" stroke="#7B93B2" stroke-width="7.5" stroke-dasharray="10 10" opacity="0.44"/>
+    <path d="M 180 144 L 332 144 M 162 372 L 350 372" stroke="#7B93B2" stroke-width="6.5" stroke-dasharray="8 8" opacity="0.38"/>
+  </g>
+
+  <!-- 2. Outer Bounded Octagonal Protocol Frame -->
+  <polygon points="180,72 332,72 440,180 440,332 332,440 180,440 72,332 72,180" fill="none" stroke="url(#smcp-oct)" stroke-width="18" stroke-linejoin="round"/>
+
+  <!-- 3. Official V emblem -->
+  <g mask="url(#smcp-v-knockout)">
+    <g transform="translate(124, 126) scale(0.53)">
+      <path d="M 318.422 453.543 L 463.705 49.541 C 466.168 42.689 462.285 37.693 455.037 38.392 L 340.786 49.398 C 333.539 50.097 325.71 56.246 323.316 63.121 L 188.843 449.216 C 186.447 456.091 190.414 461.673 197.695 461.673 L 308.901 461.673 C 312.541 461.673 316.497 458.893 317.729 455.466 L 318.422 453.543 Z" fill="url(#smcp-v-right)"/>
+      <path d="M 244.0 278.0 L 258.5 268.0 L 323.5 453.0 L 309.0 461.673 L 300.0 456.0 Z" fill="#1E2D40" opacity="0.28"/>
+      <path d="M 44.963 38.392 L 159.214 49.398 C 166.461 50.097 174.298 56.243 176.704 63.115 L 314.022 455.448 C 315.224 458.885 313.245 461.673 309.604 461.673 L 197.695 461.673 C 190.414 461.673 182.502 456.111 180.038 449.259 L 36.295 49.541 C 33.832 42.689 37.715 37.693 44.963 38.392 Z" fill="url(#smcp-v-left)"/>
+    </g>
+  </g>
+
+  <!-- 4. Bidirectional Typed Protocol Handshake Rails -->
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <!-- Upper request rail (left -> right) -->
+    <line x1="112" y1="284" x2="386" y2="284" stroke="url(#smcp-bus)" stroke-width="13"/>
+    <polygon points="414,284 380,266 380,302" fill="url(#smcp-emerald)"/>
+    <circle cx="112" cy="284" r="10.5" fill="url(#smcp-cyan)"/>
+    <circle cx="112" cy="284" r="4" fill="#FFFFFF" opacity="0.92"/>
+    <!-- Lower response rail (right -> left) -->
+    <line x1="126" y1="322" x2="400" y2="322" stroke="url(#smcp-bus)" stroke-width="13"/>
+    <polygon points="98,322 132,304 132,340" fill="url(#smcp-cyan)"/>
+    <circle cx="400" cy="322" r="10.5" fill="url(#smcp-emerald)"/>
+    <circle cx="400" cy="322" r="4" fill="#FFFFFF" opacity="0.92"/>
+  </g>
+
+  <!-- 5. Cardinal MCP Socket Ports -->
+  <g>
+    <rect x="234" y="42" width="44" height="36" rx="10" fill="url(#smcp-cyan)"/>
+    <circle cx="256" cy="60" r="7" fill="#FFFFFF" opacity="0.92"/>
+    <rect x="234" y="434" width="44" height="36" rx="10" fill="url(#smcp-emerald)"/>
+    <circle cx="256" cy="452" r="7" fill="#FFFFFF" opacity="0.92"/>
+    <rect x="42" y="234" width="36" height="44" rx="10" fill="url(#smcp-cyan)"/>
+    <circle cx="60" cy="256" r="7" fill="#FFFFFF" opacity="0.92"/>
+    <rect x="434" y="234" width="36" height="44" rx="10" fill="url(#smcp-indigo)"/>
+    <circle cx="452" cy="256" r="7" fill="#FFFFFF" opacity="0.92"/>
+  </g>
+</svg>

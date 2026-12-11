@@ -1,0 +1,208 @@
+name: Science MCP Continuous Integration
+
+permissions:
+  contents: read
+
+env:
+  VJOBS: "1"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run_code: ${{ steps.filter.outputs.run_code }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Classify changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "run_code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base="$PR_BASE_SHA"
+          else
+            base="$PUSH_BEFORE_SHA"
+          fi
+          if [ -z "$base" ] || [[ "$base" =~ ^0{40}$ ]] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            echo "run_code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mapfile -t changed_files < <(git diff --name-only "$base" HEAD)
+          if [ "${#changed_files[@]}" -eq 0 ]; then
+            echo "run_code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          run_code=false
+          for file in "${changed_files[@]}"; do
+            case "$file" in
+              .github/workflows/ci.yml|bin/test|v.mod)
+                run_code=true
+                break
+                ;;
+              *.md|*.yml|*.yaml)
+                ;;
+              *)
+                run_code=true
+                break
+                ;;
+            esac
+          done
+          echo "run_code=${run_code}" >> "$GITHUB_OUTPUT"
+
+  test-linux:
+    name: Test (${{ matrix.os }} ${{ matrix.mode }})
+    needs: [changes]
+    if: ${{ needs.changes.outputs.run_code == 'true' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            mode: default
+            flags: ""
+          - os: ubuntu-24.04
+            mode: prod
+            flags: "--prod"
+    steps:
+      - name: Checkout science-mcp
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          path: science-mcp
+
+      - name: Checkout VSL dependency
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: vlang-science/vsl
+          ref: main
+          path: vsl
+
+      - name: Checkout VTL dependency
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: vlang-science/vtl
+          ref: main
+          path: vtl
+
+      - name: Checkout VQL dependency
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: vlang-science/vql
+          ref: main
+          path: vql
+
+      - name: Checkout VDL dependency
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: vlang-science/vdl
+          ref: main
+          path: vdl
+
+      - name: Checkout VSciML dependency
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: vlang-science/vsciml
+          ref: main
+          path: vsciml
+
+      - name: Checkout VSim dependency
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: vlang-science/vsim
+          ref: main
+          path: vsim
+
+      - name: Checkout LangChainV dependency
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: vlang-science/langchainv
+          ref: main
+          path: langchainv
+
+      - name: Setup V
+        uses: vlang/setup-v@39e85ebb450a46c4411a8c23f3fd241e354bdc62
+        with:
+          version: 60dc7622e6bc12996707172281b0e2dc8ee8445a
+
+      - name: Setup V modules and science_mcp symlink
+        run: |
+          mkdir -p "$HOME/.vmodules"
+          for mod in science-mcp vsl vtl vql vdl vsciml vsim langchainv; do
+            mv "./${mod}" "$HOME/.vmodules/${mod}"
+          done
+          ln -sfn "$HOME/.vmodules/science-mcp" "$HOME/.vmodules/science_mcp"
+
+      - name: Run sequential package tests and examples
+        run: |
+          cd "$HOME/.vmodules"
+          "$HOME/.vmodules/science-mcp/bin/test" ${{ matrix.flags }}
+
+      - name: Run benchmark smoke
+        if: matrix.mode == 'prod'
+        run: |
+          cd "$HOME/.vmodules"
+          v -no-parallel -cc gcc -prod -cflags -fno-lto -o /tmp/science_mcp_bench ./science_mcp/benchmarks/science_mcp_bench.v
+          /tmp/science_mcp_bench --smoke
+          rm -f /tmp/science_mcp_bench
+
+  ci-gate:
+    name: CI Gate
+    if: always()
+    needs:
+      - changes
+      - test-linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Evaluate CI gate
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          TESTS_RESULT: ${{ needs.test-linux.result }}
+          RUN_CODE: ${{ needs.changes.outputs.run_code }}
+        run: |
+          set -euo pipefail
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "Required changes job did not succeed: $CHANGES_RESULT"
+            exit 1
+          fi
+          if [ "$RUN_CODE" = "true" ] && [ "$TESTS_RESULT" != "success" ]; then
+            echo "Required code CI job did not succeed: $TESTS_RESULT"
+            exit 1
+          fi
+          echo "CI Gate passed."
