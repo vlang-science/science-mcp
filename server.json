@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.vlang-science/science-mcp",
+  "description": "Bounded, typed scientific tools (linear algebra, ODE, dataframes, quantum, PINN, simulation) for AI agents, in V.",
+  "repository": {
+    "url": "https://github.com/vlang-science/science-mcp",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/vlang-science/science-mcp/releases/download/v0.1.0/science-mcp.mcpb",
+      "fileSha256": "a10d859a111f138f43fd68ace28fb44a6a50410e477952ee0f47753c12ea4c4b",
+      "transport": {"type": "stdio"}
+    }
+  ]
+}
