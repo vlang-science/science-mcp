@@ -42,5 +42,9 @@ BASH_SHELLCHECK_DISABLE_ERRORS: true
 JSON_JSONLINT_DISABLE_ERRORS: true
 JSON_V8R_DISABLE_ERRORS: true
 YAML_V8R_DISABLE_ERRORS: true
+# server.json carries a public sha256 (fileSha256) required by the MCP
+# registry schema; devskim flags the hex digest as a token. Exclude only
+# that file from devskim, nothing else.
+REPOSITORY_DEVSKIM_FILTER_REGEX_EXCLUDE: '(server\\.json$)'
 REPOSITORY_CHECKOV_DISABLE_ERRORS: true
 REPOSITORY_TRIVY_DISABLE_ERRORS: true
