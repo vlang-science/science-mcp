@@ -31,7 +31,7 @@ flock /tmp/vlang_science_v.lock systemd-run --user --scope --quiet \
 flock /tmp/vlang_science_v.lock systemd-run --user --scope --quiet \
   -p MemoryMax=2G -p MemorySwapMax=0 -p CPUQuota=150% \
   /usr/bin/env VJOBS=1 v -no-parallel -cc gcc check-md -hide-warnings ./science_mcp
-python3 science-mcp/tools/audit_public_docs.py --root science-mcp --summary
+v run science-mcp/tools/audit_public_docs.vsh --root science-mcp --summary
 node --test science-mcp/.github/danger/dangerfile.test.mjs
 ./science-mcp/bin/test
 ./science-mcp/bin/test --prod

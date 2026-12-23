@@ -136,7 +136,7 @@ Client configuration (stdio transport):
 - Runnable examples (`examples/`): `examples/stdio_server`, `examples/stdio_roundtrip`, `examples/http_origin_and_tools`,
   `examples/skills_and_resources`
 - Single-core `-prod` benchmarks (`taskset -c 0`): [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md)
-  (`python3 benchmarks/run_benchmarks.py`)
+  (`v run benchmarks/run_benchmarks.vsh`)
 - PNG logo asset: [`assets/science-mcp-logo.png`](assets/science-mcp-logo.png)
 
 ## Verification
@@ -144,7 +144,7 @@ Client configuration (stdio transport):
 ```bash
 ./bin/test
 ./bin/test --prod
-python3 tools/audit_public_docs.py --summary
+v run tools/audit_public_docs.vsh --summary
 node --test .github/danger/dangerfile.test.mjs
 ```
 
