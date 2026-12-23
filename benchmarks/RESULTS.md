@@ -7,7 +7,7 @@ Measured with pinned single-core execution (`taskset -c 0`) and `-prod` builds.
 - **Compiler:** `V 0.5.3 2ff4c3d` / `gcc`
 - **Build flags:** `v -no-parallel -cc gcc -prod -cflags -fno-lto`
 - **Pinning:** `taskset -c 0`, `VJOBS=1`, `systemd-run` (`MemoryMax=2G`, `MemorySwapMax=0`)
-- **Reproduce:** `python3 benchmarks/run_benchmarks.py`
+- **Reproduce:** `v run benchmarks/run_benchmarks.vsh`
 
 ## Results
 

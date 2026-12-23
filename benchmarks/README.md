@@ -7,7 +7,7 @@ Python 3 `json` dispatch baseline.
 ## Running Locally
 
 ```bash
-python3 science-mcp/benchmarks/run_benchmarks.py
+v run science-mcp/benchmarks/run_benchmarks.vsh
 ```
 
 See [`RESULTS.md`](./RESULTS.md) for measured environment details and recorded latencies.

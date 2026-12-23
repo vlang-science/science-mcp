@@ -32,7 +32,7 @@ server and reusable Agent Skills distribution** for the Vlang Science ecosystem.
 | Path | Responsibility | Notes |
 |---|---|---|
 | `server/` | Dual-stack `vlib/mcp` (`2025-11-25` & `2026-07-28`) stdio + Streamable HTTP server with `Origin` validation & `InProcessTransport` | `science_mcp.server` |
-| `tools/` | Bounded, typed MCP tools (`vsl_solve_linear`, `vsl_ode_rk45`, `vdl_query_summary`, `vql_simulate_circuit`, `vsciml_pinn_1d`, `vsim_step_sim`, `ecosystem_version_check`), `ToolPolicy`, `langchainv` adapter, plus `audit_public_docs.py` | Zero arbitrary exec default |
+| `tools/` | Bounded, typed MCP tools (`vsl_solve_linear`, `vsl_ode_rk45`, `vdl_query_summary`, `vql_simulate_circuit`, `vsciml_pinn_1d`, `vsim_step_sim`, `ecosystem_version_check`), `ToolPolicy`, `langchainv` adapter, plus `audit_public_docs.vsh` | Zero arbitrary exec default |
 | `resources/` | Read-only MCP resources (`vlang-science://ecosystem/matrix`, `vlang-science://adrs/index`, `vlang-science://backends/maturity`) & prompt | `science_mcp.resources` |
 | `skills/` | Version-aware agent skills (`skills.v` + `skills/*.md`) served via `enable_skills` | `science_mcp.skills` |
 | `examples/` | 3+ standalone runnable `main.v` programs + `examples/README.md` | Compiled & run by `bin/test` |
@@ -67,9 +67,9 @@ Check `pgrep -a -x v || true` before invoking V, and run from `~/.vmodules/` und
 ```bash
 ./science-mcp/bin/test
 ./science-mcp/bin/test --prod
-python3 science-mcp/tools/audit_public_docs.py --root science-mcp --summary
+v run science-mcp/tools/audit_public_docs.vsh --root science-mcp --summary
 node --test science-mcp/.github/danger/dangerfile.test.mjs
-python3 science-mcp/benchmarks/run_benchmarks.py
+v run science-mcp/benchmarks/run_benchmarks.vsh
 ```
 
 Every pull request MUST link an existing GitHub issue (`Closes #<n>` / `Refs #<n>` outside HTML
