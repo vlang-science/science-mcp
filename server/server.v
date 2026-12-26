@@ -2,8 +2,10 @@ module server
 
 import json2 as json
 import mcp
+import metrics
 import net.http
 import os
+import ratelimit
 import science_mcp.resources
 import science_mcp.skills
 import science_mcp.tools
@@ -12,19 +14,23 @@ import science_mcp.tools
 @[params]
 pub struct ServerConfig {
 pub:
-	name                  string = 'science-mcp'
-	version               string = '0.1.0'
-	title                 string = 'Vlang Science MCP Server'
-	description           string = 'Bounded, typed scientific tools, read-only resources, and agent skills for Vlang Science'
-	website_url           string = 'https://vlang-science.github.io/science-mcp/'
-	http_path             string = '/mcp'
-	allowed_origins       []string
-	enable_skills         bool = true
-	enable_directory_read bool = true
-	enable_logging        bool = true
-	workspace_root        string
-	vmodules_roots        []string
-	tool_policy           ?tools.ToolPolicy
+	name                    string = 'science-mcp'
+	version                 string = '0.1.0'
+	title                   string = 'Vlang Science MCP Server'
+	description             string = 'Bounded, typed scientific tools, read-only resources, and agent skills for Vlang Science'
+	server_card_name        string = 'io.github.vlang-science/science-mcp'
+	server_card_description string = 'Scientific computing tools for AI agents, powered by Vlang Science (V).'
+	website_url             string = 'https://vlang-science.github.io/science-mcp/'
+	http_path               string = '/mcp'
+	allowed_origins         []string
+	enable_skills           bool = true
+	enable_directory_read   bool = true
+	enable_logging          bool = true
+	enable_tasks            bool
+	rate_limit              ?ratelimit.TokenBucketConfig
+	workspace_root          string
+	vmodules_roots          []string
+	tool_policy             ?tools.ToolPolicy
 }
 
 // ScienceMCPServer wraps `vlib/mcp` (`2025-11-25` & `2026-07-28`) with bounded scientific tools and zero default arbitrary execution.
@@ -34,6 +40,8 @@ pub mut:
 	mcp_server       mcp.Server
 	policy           tools.ToolPolicy
 	registered_tools []string
+	metrics_registry &metrics.Registry = metrics.new_registry()
+	rate_limiter     ?&ratelimit.TokenBucket
 }
 
 // new_science_mcp_server constructs and configures a `ScienceMCPServer` with all default bounded tools, resources, prompts, and skills.
@@ -94,7 +102,27 @@ pub fn new_science_mcp_server(cfg ServerConfig) !&ScienceMCPServer {
 		enable_logging:        cfg.enable_logging
 		enable_skills:         cfg.enable_skills
 		enable_directory_read: cfg.enable_directory_read
+		enable_tasks:          cfg.enable_tasks
 	)
+
+	srv.set_server_card(mcp.ServerCard{
+		schema:      mcp.server_card_schema_url
+		name:        cfg.server_card_name
+		version:     cfg.version
+		description: cfg.server_card_description
+		title:       cfg.title
+		website_url: cfg.website_url
+		remotes:     [
+			mcp.ServerCardRemote{
+				type_:                       'streamable-http'
+				url:                         '{endpoint}' + cfg.http_path
+				supported_protocol_versions: [
+					mcp.protocol_version_2025_11_25,
+					mcp.protocol_version_2026_07_28,
+				]
+			},
+		]
+	})!
 
 	registered := tools.register_default_tools(mut srv, policy)!
 	for tname in registered {
@@ -108,10 +136,21 @@ pub fn new_science_mcp_server(cfg ServerConfig) !&ScienceMCPServer {
 		skills.register_default_skills(mut srv)!
 	}
 
+	mut reg := metrics.new_registry()
+	mut req_counter := reg.counter('science_mcp_http_requests_total')
+	_ = req_counter
+	mut rl := if rl_cfg := cfg.rate_limit {
+		?&ratelimit.TokenBucket(ratelimit.new_token_bucket(rl_cfg))
+	} else {
+		none
+	}
+
 	return &ScienceMCPServer{
 		mcp_server:       srv
 		policy:           policy
 		registered_tools: registered
+		metrics_registry: reg
+		rate_limiter:     rl
 	}
 }
 
@@ -135,14 +174,64 @@ pub fn (mut s ScienceMCPServer) close() {
 	s.mcp_server.close()
 }
 
-// handle_http_request dispatches a single HTTP MCP request (including Origin validation).
+// handle_http_request dispatches a single HTTP MCP request (including Origin validation, optional rate limiting, and metrics).
 pub fn (mut s ScienceMCPServer) handle_http_request(req http.Request) http.Response {
-	return s.mcp_server.handle_http_request(req)
+	if mut limiter := s.rate_limiter {
+		if !limiter.allow() {
+			mut denied := s.metrics_registry.counter('science_mcp_rate_limit_denied_total')
+			denied.add(1.0, {
+				'method': req.method.str()
+			})
+			mut total := s.metrics_registry.counter('science_mcp_http_requests_total')
+			total.add(1.0, {
+				'method': req.method.str()
+				'status': '429'
+			})
+			mut resp := http.Response{
+				header: http.new_header_from_map({
+					http.CommonHeader.content_type: 'application/json'
+				})
+				body:   '{"jsonrpc":"2.0","id":null,"error":{"code":-32029,"message":"rate limit exceeded"}}'
+			}
+			resp.set_status(.too_many_requests)
+			return resp
+		}
+	}
+	resp := s.mcp_server.handle_http_request(req)
+	mut total := s.metrics_registry.counter('science_mcp_http_requests_total')
+	total.add(1.0, {
+		'method': req.method.str()
+		'status': resp.status_code.str()
+	})
+	return resp
 }
 
 // http_handler returns an `http.Handler` for mounting Science MCP inside an existing HTTP server.
 pub fn (mut s ScienceMCPServer) http_handler() http.Handler {
 	return s.mcp_server.http_handler()
+}
+
+// server_card_path returns the HTTP discovery endpoint path for the MCP Server Card.
+pub fn (s &ScienceMCPServer) server_card_path() string {
+	return s.mcp_server.server_card_path()
+}
+
+// server_card_json renders the validated MCP Server Card JSON metadata document.
+pub fn (s &ScienceMCPServer) server_card_json() string {
+	return s.mcp_server.server_card_json()
+}
+
+// metrics_prometheus renders Science MCP counters in Prometheus text exposition format.
+pub fn (mut s ScienceMCPServer) metrics_prometheus() string {
+	return s.metrics_registry.to_prometheus()
+}
+
+// rate_limit_stats returns allowed and denied counts from the configured token-bucket rate limiter.
+pub fn (s &ScienceMCPServer) rate_limit_stats() ratelimit.BucketStats {
+	if limiter := s.rate_limiter {
+		return limiter.stats()
+	}
+	return ratelimit.BucketStats{}
 }
 
 // list_tool_names returns the registered MCP tool identifiers.

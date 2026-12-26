@@ -288,12 +288,35 @@ pub fn register_default_resources(mut srv mcp.Server, policy ResourcePolicy) ! {
 		}
 	})!
 
-	srv.add_resource_template(mcp.ResourceTemplate{
+	srv.add_resource_template_handler(mcp.ResourceTemplate{
 		uri_template: 'vlang-science://module/{name}'
 		name:         'module-info'
 		title:        'Vlang Science Module Info'
 		description:  'Version and maturity lookup template for a Vlang Science module.'
 		mime_type:    'application/json'
+	}, fn [roots] (_ mcp.Context, uri string) !mcp.ReadResourceResult {
+		mod_name := uri.all_after('vlang-science://module/').trim_space()
+		for m in discover_installed_modules(roots) {
+			if m.repo == mod_name || m.vmod_name == mod_name {
+				return mcp.ReadResourceResult{
+					contents: [
+						mcp.ResourceContents{
+							uri:       uri
+							mime_type: 'application/json'
+							text:      json.encode({
+								'repo':             json.Any(m.repo)
+								'vmod_name':        json.Any(m.vmod_name)
+								'version':          json.Any(m.version)
+								'installed':        json.Any(m.installed)
+								'compute_maturity': json.Any(m.compute_maturity)
+								'security_gate':    json.Any(m.security_gate)
+							})
+						},
+					]
+				}
+			}
+		}
+		return error('resources: unknown vlang-science module `${mod_name}`')
 	})!
 }
 
