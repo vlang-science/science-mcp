@@ -6,6 +6,7 @@ import net.http
 import os
 import ratelimit
 import science_mcp.tools
+import time
 
 struct ToolsListEnvelope {
 	tools []mcp.Tool
@@ -31,18 +32,19 @@ fn test_in_process_2025_and_2026_round_trips_and_security_contract() {
 	mut srv := new_science_mcp_server(workspace_root: ws)!
 
 	// 1. Stateful 2025-11-25 protocol round-trip
-	mut client := srv.connect_in_process('test-client', '0.1.0')
+	mut client := srv.connect_in_process('test-client', '0.2.0')
 	defer {
 		client.close()
 	}
 	init_res := client.initialize()!
 	assert init_res.server_info.name == 'science-mcp'
+	assert init_res.server_info.version == '0.2.0'
 	assert init_res.protocol_version == mcp.protocol_version_2025_11_25
 
 	list_resp := client.request_message('tools/list', mcp.empty_object)!
 	assert list_resp.error.code == 0
 	tools_list := json.decode[ToolsListEnvelope](list_resp.result)!
-	assert tools_list.tools.len == 7
+	assert tools_list.tools.len == 32
 
 	// Hard safety assertion: ZERO arbitrary execution tools in tools/list
 	for t in tools_list.tools {
@@ -77,7 +79,7 @@ fn test_in_process_2025_and_2026_round_trips_and_security_contract() {
 	})!
 	assert q_resp.error.code != 0 || q_resp.result.contains('"isError":true')
 
-	// Read-only resources & skills over MCP
+	// Read-only resources, MCP Apps ui://, completions, & skills over MCP
 	res_resp := client.request_message('resources/read', {
 		'uri': 'vlang-science://backends/maturity'
 	})!
@@ -86,11 +88,29 @@ fn test_in_process_2025_and_2026_round_trips_and_security_contract() {
 	assert res_env.contents.len == 1
 	assert res_env.contents[0].text.contains('hardware-unverified')
 
+	ui_resp := client.request_message('resources/read', {
+		'uri': 'ui://vlang-science/workbench'
+	})!
+	assert ui_resp.error.code == 0
+	ui_env := json.decode[ReadResourceEnvelope](ui_resp.result)!
+	assert ui_env.contents.len == 1
+	assert ui_env.contents[0].mime_type == mcp.ui_resource_mime_type
+	assert ui_env.contents[0].text.contains('<!DOCTYPE html>')
+
+	comp_resp := client.send_request(mcp.Request{
+		id:     '15'
+		method: 'completion/complete'
+		params: '{"ref":{"type":"ref/prompt","name":"science-workflow-plan"},"argument":{"name":"domain","value":"vp"}}'
+	})!
+	assert comp_resp.error.code == 0
+	assert comp_resp.result.contains('vpqc')
+
 	skills_res := client.list_skills()!
-	assert skills_res.skills.len == 4
+	assert skills_res.skills.len == 8
+	assert srv.list_ui_views().len == 10
 
 	// 2. Stateless 2026-07-28 protocol round-trip
-	mut client26 := srv.connect_in_process_2026('test-client-2026', '0.1.0')
+	mut client26 := srv.connect_in_process_2026('test-client-2026', '0.2.0')
 	defer {
 		client26.close()
 	}
@@ -109,7 +129,7 @@ fn test_in_process_2025_and_2026_round_trips_and_security_contract() {
 	assert items26[0].text.contains('"rows":2')
 
 	skills26 := client26.list_skills()!
-	assert skills26.skills.len == 4
+	assert skills26.skills.len == 8
 	got_skill26 := client26.get_skill(skills26.skills[0].uri)!
 	assert got_skill26.skill.uri == skills26.skills[0].uri
 }
@@ -146,15 +166,17 @@ fn test_http_origin_validation_rejects_untrusted_origin() {
 	assert ok_resp.status_code == 200
 }
 
-fn test_server_card_discovery_and_validation() {
+fn test_server_card_discovery_well_known_and_http_handler() {
 	mut srv := new_science_mcp_server()!
 	assert srv.server_card_path() == '/mcp/server-card'
 	card_json := srv.server_card_json()
 	assert card_json.contains(mcp.server_card_schema_url)
 	assert card_json.contains('io.github.vlang-science/science-mcp')
+	assert card_json.contains('0.2.0')
 	assert card_json.contains('2025-11-25')
 	assert card_json.contains('2026-07-28')
 
+	// Native vlib/mcp path
 	resp := srv.handle_http_request(http.Request{
 		method: .get
 		url:    '/mcp/server-card'
@@ -165,6 +187,18 @@ fn test_server_card_discovery_and_validation() {
 	assert resp.status_code == 200
 	assert resp.body.contains('io.github.vlang-science/science-mcp')
 	assert resp.body.contains('streamable-http')
+
+	// Well-known discovery alias via mounted http_handler()
+	mut handler := srv.http_handler()
+	wk_resp := handler.handle(http.Request{
+		method: .get
+		url:    well_known_server_card_path
+		header: http.new_header_from_map({
+			http.CommonHeader.accept: 'application/json'
+		})
+	})
+	assert wk_resp.status_code == 200
+	assert wk_resp.body.contains('io.github.vlang-science/science-mcp')
 }
 
 fn test_http_rate_limit_and_prometheus_metrics() {
@@ -197,9 +231,9 @@ fn test_http_rate_limit_and_prometheus_metrics() {
 	assert prom.contains('status="429"')
 }
 
-fn test_2026_server_discover_and_module_resource_template() {
+fn test_2026_server_discover_tasks_and_module_resource_template() {
 	mut srv := new_science_mcp_server()!
-	mut client26 := srv.connect_in_process_2026('discover-client', '0.1.0')
+	mut client26 := srv.connect_in_process_2026('discover-client', '0.2.0')
 	defer {
 		client26.close()
 	}
@@ -207,6 +241,8 @@ fn test_2026_server_discover_and_module_resource_template() {
 	assert disc.error.code == 0
 	assert disc.result.contains('2025-11-25')
 	assert disc.result.contains('2026-07-28')
+	assert disc.result.contains(mcp.tasks_extension)
+	assert disc.result.contains(mcp.ui_extension)
 
 	mod_res := client26.request_message('resources/read', {
 		'uri': 'vlang-science://module/vsl'
@@ -215,4 +251,50 @@ fn test_2026_server_discover_and_module_resource_template() {
 	mod_env := json.decode[ReadResourceEnvelope](mod_res.result)!
 	assert mod_env.contents.len == 1
 	assert mod_env.contents[0].text.contains('"repo":"vsl"')
+
+	// Verify 2026-07-28 async MCP Task execution on a task-capable compute tool (vql_qec_decode)
+	task_meta := '"_meta":{"${mcp.meta_protocol_version_key}":"${mcp.protocol_version_2026_07_28}","${mcp.meta_client_capabilities_key}":{"extensions":{"${mcp.tasks_extension}":{}}}}'
+	mut hdr := http.new_header_from_map({
+		http.CommonHeader.content_type: 'application/json'
+		http.CommonHeader.accept:       'application/json, text/event-stream'
+	})
+	hdr.add_custom('MCP-Protocol-Version', mcp.protocol_version_2026_07_28)!
+	hdr.add_custom('Mcp-Method', 'tools/call')!
+	hdr.add_custom('Mcp-Name', 'vql_qec_decode')!
+	create_resp := srv.handle_http_request(http.Request{
+		method: .post
+		url:    '/mcp'
+		header: hdr
+		data:   '{"jsonrpc":"2.0","id":"task-1","method":"tools/call","params":{"name":"vql_qec_decode","arguments":{"code":"bit_flip_3","decoder":"mwpm","shots":20,"seed":7},${task_meta}}}'
+	})
+	assert create_resp.status_code == 200, 'unexpected task status ${create_resp.status_code}: ${create_resp.body}'
+	assert create_resp.body.contains('"resultType":"task"')
+	create_env := json.decode[json.Any](create_resp.body)!.as_map()
+	res_obj := (create_env['result'] or { json.Any(map[string]json.Any{}) }).as_map()
+	task_id := (res_obj['taskId'] or { json.Any('') }).str()
+	assert task_id != ''
+
+	mut completed := false
+	for _ in 0 .. 40 {
+		mut poll_hdr := http.new_header_from_map({
+			http.CommonHeader.content_type: 'application/json'
+			http.CommonHeader.accept:       'application/json, text/event-stream'
+		})
+		poll_hdr.add_custom('MCP-Protocol-Version', mcp.protocol_version_2026_07_28)!
+		poll_hdr.add_custom('Mcp-Method', 'tasks/get')!
+		poll_hdr.add_custom('Mcp-Name', task_id)!
+		poll_resp := srv.handle_http_request(http.Request{
+			method: .post
+			url:    '/mcp'
+			header: poll_hdr
+			data:   '{"jsonrpc":"2.0","id":"task-get","method":"tasks/get","params":{"taskId":"${task_id}",${task_meta}}}'
+		})
+		if poll_resp.status_code == 200 && poll_resp.body.contains('"status":"completed"') {
+			assert poll_resp.body.contains('logical_error_rate')
+			completed = true
+			break
+		}
+		time.sleep(25 * time.millisecond)
+	}
+	assert completed, 'expected async MCP task ${task_id} to complete'
 }

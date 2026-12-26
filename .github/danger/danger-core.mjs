@@ -5,12 +5,14 @@ export const SCIENCE_MCP_DANGER_CONFIG = {
 		'assets',
 		'benchmarks',
 		'bin',
+		'cmd',
 		'docs',
 		'examples',
 		'resources',
 		'server',
 		'skills',
 		'tools',
+		'ui',
 	],
 };
 

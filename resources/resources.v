@@ -80,11 +80,12 @@ pub fn discover_installed_modules(roots []string) []ModuleVersionInfo {
 		['vtl', 'vtl', 'cpu-verified / gpu-hardware-unverified', 'paired-vsl'],
 		['vql', 'vql', 'cpu-pure-v-verified', 'oom-guarded'],
 		['vpqc', 'vpqc', 'cpu-pure-v-isolated', 'draft-unaudited-expert-review-required'],
-		['langchainv', 'langchainv', 'cpu-verified', 'standard'],
+		['llama.v', 'llama_v', 'cpu-pure-v-gguf-inspector', 'bounded-header-read'],
+		['langchainv', 'langchainv', 'cpu-verified', 'secret-redacted'],
 		['vdl', 'vdl', 'cpu-verified', 'bounded-io'],
 		['vsciml', 'vsciml', 'cpu-verified', 'bounded-config'],
 		['vsim', 'vsim', 'cpu-verified', 'simulation-only-default'],
-		['studio', 'studio', 'early-vertical-slice', 'sandbox-policy-default'],
+		['studio', 'studio', 'desktop-workbench', 'sandbox-policy-default'],
 		['science-mcp', 'science_mcp', 'cpu-verified', 'zero-arbitrary-exec-default'],
 	]
 	mut out := []ModuleVersionInfo{cap: specs.len}
@@ -125,8 +126,12 @@ pub fn ecosystem_matrix_json(roots []string) string {
 	payload := {
 		'ecosystem':        json.Any('vlang-science')
 		'server':           json.Any('science-mcp')
-		'server_version':   json.Any('0.1.0')
+		'server_version':   json.Any('0.2.0')
 		'protocol_support': json.Any([json.Any('2025-11-25'), json.Any('2026-07-28')])
+		'extensions':       json.Any([
+			json.Any(mcp.tasks_extension),
+			json.Any(mcp.ui_extension),
+		])
 		'modules':          json.Any(mod_objs)
 	}
 	return json.encode(payload)
@@ -332,6 +337,11 @@ pub fn register_default_prompts(mut srv mcp.Server) ! {
 				description: 'Scientific computation objective'
 				required:    true
 			},
+			mcp.PromptArgument{
+				name:        'domain'
+				description: 'Target Vlang Science domain (vsl, vtl, vdl, vql, vpqc, llama, langchainv, vsciml, vsim, studio)'
+				required:    false
+			},
 		]
 	}, fn (_ mcp.Context, arguments string) !mcp.GetPromptResult {
 		parsed := json.decode[json.Any](if arguments.trim_space() == '' {
@@ -340,11 +350,100 @@ pub fn register_default_prompts(mut srv mcp.Server) ! {
 			arguments
 		}) or { json.Any(map[string]json.Any{}) }
 		task := (parsed.as_map()['task'] or { json.Any('scientific analysis') }).str()
+		domain := (parsed.as_map()['domain'] or { json.Any('all') }).str()
 		return mcp.GetPromptResult{
 			description: 'Bounded Science MCP execution plan'
 			messages:    [
-				mcp.prompt_text_message('user', 'Plan a bounded Vlang Science MCP workflow for: ${task}. Inspect vlang-science://ecosystem/matrix first, respect tool dimension limits (N<=256 linear solve, n_qubits<=14 statevector / <=100 Clifford), and never assume hardware-unverified GPU backends.'),
+				mcp.prompt_text_message('user', 'Plan a bounded Vlang Science MCP workflow for domain `${domain}` and task: ${task}. Inspect vlang-science://ecosystem/matrix first, respect tool dimension limits (N<=256 linear solve, n_qubits<=14 statevector / <=8 density matrix / <=100 Clifford), enforce simulation_only=true for VSim, never export VPQC secrets, and never assume hardware-unverified GPU backends.'),
 			]
 		}
+	})!
+
+	srv.add_prompt(mcp.Prompt{
+		name:        'pqc-migration-plan'
+		title:       'NIST IR 8547 PQC Migration Plan'
+		description: 'Builds a read-only post-quantum migration inventory and rollout plan using VPQC tools.'
+		arguments:   [
+			mcp.PromptArgument{
+				name:        'standard'
+				description: 'Target PQC standard (fips-203, fips-204, fips-205, nist-ir-8547, x25519-mlkem768)'
+				required:    false
+			},
+		]
+	}, fn (_ mcp.Context, arguments string) !mcp.GetPromptResult {
+		parsed := json.decode[json.Any](if arguments.trim_space() == '' {
+			'{}'
+		} else {
+			arguments
+		}) or { json.Any(map[string]json.Any{}) }
+		standard := (parsed.as_map()['standard'] or { json.Any('nist-ir-8547') }).str()
+		return mcp.GetPromptResult{
+			description: 'Zero-secret post-quantum migration assessment plan'
+			messages:    [
+				mcp.prompt_text_message('user', 'Run vpqc_audit_migration and vpqc_params_selftest targeting ${standard}. Summarize quantum-vulnerable primitives, hybrid transition sizes, and preserve the zero-private-key-export invariant.'),
+			]
+		}
+	})!
+}
+
+fn filter_completions(candidates []string, prefix string) mcp.CompletionResult {
+	needle := prefix.trim_space().to_lower()
+	mut matches := []string{}
+	for item in candidates {
+		if needle == '' || item.to_lower().starts_with(needle) {
+			matches << item
+		}
+	}
+	return mcp.CompletionResult{
+		values:   matches
+		total:    matches.len
+		has_more: false
+	}
+}
+
+// register_default_completions registers `completion/complete` handlers for prompt and resource template arguments.
+pub fn register_default_completions(mut srv mcp.Server) ! {
+	domains := ['vsl', 'vtl', 'vdl', 'vql', 'vpqc', 'llama', 'langchainv', 'vsciml', 'vsim', 'studio']
+	srv.add_completion(mcp.CompletionRef{
+		ref_type: 'ref/prompt'
+		name:     'science-workflow-plan'
+	}, 'domain', fn [domains] (_ mcp.Context, current_value string, _ string) !mcp.CompletionResult {
+		return filter_completions(domains, current_value)
+	})!
+
+	tasks := [
+		'linear-system-solve',
+		'fft-spectral-analysis',
+		'tensor-svd-gradcheck',
+		'dataframe-sketch-profile',
+		'qec-steane-decoding',
+		'pqc-migration-audit',
+		'gguf-memory-budget',
+		'pinn-heat-pde',
+		'cartpole-safety-envelope',
+		'studio-dag-validation',
+	]
+	srv.add_completion(mcp.CompletionRef{
+		ref_type: 'ref/prompt'
+		name:     'science-workflow-plan'
+	}, 'task', fn [tasks] (_ mcp.Context, current_value string, _ string) !mcp.CompletionResult {
+		return filter_completions(tasks, current_value)
+	})!
+
+	pqc_standards := ['fips-203', 'fips-204', 'fips-205', 'nist-ir-8547', 'x25519-mlkem768']
+	srv.add_completion(mcp.CompletionRef{
+		ref_type: 'ref/prompt'
+		name:     'pqc-migration-plan'
+	}, 'standard', fn [pqc_standards] (_ mcp.Context, current_value string, _ string) !mcp.CompletionResult {
+		return filter_completions(pqc_standards, current_value)
+	})!
+
+	mod_names := ['vsl', 'vtl', 'vdl', 'vql', 'vpqc', 'llama.v', 'langchainv', 'vsciml', 'vsim',
+		'studio', 'science-mcp']
+	srv.add_completion(mcp.CompletionRef{
+		ref_type: 'ref/resource'
+		uri:      'vlang-science://module/{name}'
+	}, 'name', fn [mod_names] (_ mcp.Context, current_value string, _ string) !mcp.CompletionResult {
+		return filter_completions(mod_names, current_value)
 	})!
 }

@@ -9,15 +9,19 @@ import ratelimit
 import science_mcp.resources
 import science_mcp.skills
 import science_mcp.tools
+import science_mcp.ui
+
+// well_known_server_card_path is the standard well-known discovery endpoint alias for the MCP Server Card.
+pub const well_known_server_card_path = '/.well-known/mcp/server-card.json'
 
 // ServerConfig configures a bounded `ScienceMCPServer` built on V `0.5.3` `vlib/mcp`.
 @[params]
 pub struct ServerConfig {
 pub:
 	name                    string = 'science-mcp'
-	version                 string = '0.1.0'
+	version                 string = '0.2.0'
 	title                   string = 'Vlang Science MCP Server'
-	description             string = 'Bounded, typed scientific tools, read-only resources, and agent skills for Vlang Science'
+	description             string = 'Bounded, typed scientific tools, MCP Apps, read-only resources, and agent skills for Vlang Science'
 	server_card_name        string = 'io.github.vlang-science/science-mcp'
 	server_card_description string = 'Scientific computing tools for AI agents, powered by Vlang Science (V).'
 	website_url             string = 'https://vlang-science.github.io/science-mcp/'
@@ -26,25 +30,38 @@ pub:
 	enable_skills           bool = true
 	enable_directory_read   bool = true
 	enable_logging          bool = true
-	enable_tasks            bool
+	enable_tasks            bool = true
+	enable_ui               bool = true
 	rate_limit              ?ratelimit.TokenBucketConfig
 	workspace_root          string
 	vmodules_roots          []string
 	tool_policy             ?tools.ToolPolicy
 }
 
-// ScienceMCPServer wraps `vlib/mcp` (`2025-11-25` & `2026-07-28`) with bounded scientific tools and zero default arbitrary execution.
+// ScienceMCPServer wraps `vlib/mcp` (`2025-11-25` & `2026-07-28`) with bounded scientific tools, Tasks, MCP Apps, and zero default arbitrary execution.
 @[heap]
 pub struct ScienceMCPServer {
 pub mut:
-	mcp_server       mcp.Server
-	policy           tools.ToolPolicy
-	registered_tools []string
-	metrics_registry &metrics.Registry = metrics.new_registry()
-	rate_limiter     ?&ratelimit.TokenBucket
+	mcp_server          mcp.Server
+	policy              tools.ToolPolicy
+	registered_tools    []string
+	registered_ui_views []string
+	metrics_registry    &metrics.Registry = metrics.new_registry()
+	rate_limiter        ?&ratelimit.TokenBucket
 }
 
-// new_science_mcp_server constructs and configures a `ScienceMCPServer` with all default bounded tools, resources, prompts, and skills.
+// ScienceMcpHttpHandler adapts `ScienceMCPServer` to `net.http.Handler` for in-process mounting (e.g. Vlang Science Studio).
+pub struct ScienceMcpHttpHandler {
+pub mut:
+	server &ScienceMCPServer
+}
+
+// handle routes an incoming HTTP request through `ScienceMCPServer.handle_http_request`.
+pub fn (mut h ScienceMcpHttpHandler) handle(req http.Request) http.Response {
+	return h.server.handle_http_request(req)
+}
+
+// new_science_mcp_server constructs and configures a `ScienceMCPServer` with all default bounded tools, MCP Apps, resources, completions, prompts, and skills.
 pub fn new_science_mcp_server(cfg ServerConfig) !&ScienceMCPServer {
 	ws_root := if cfg.workspace_root.trim_space() != '' {
 		cfg.workspace_root
@@ -70,16 +87,27 @@ pub fn new_science_mcp_server(cfg ServerConfig) !&ScienceMCPServer {
 			}
 			max_matrix_dim:         custom.max_matrix_dim
 			max_ode_steps:          custom.max_ode_steps
+			max_fft_len:            custom.max_fft_len
+			max_stats_len:          custom.max_stats_len
+			max_tensor_elems:       custom.max_tensor_elems
 			max_statevector_qubits: custom.max_statevector_qubits
+			max_density_qubits:     custom.max_density_qubits
 			max_stabilizer_qubits:  custom.max_stabilizer_qubits
 			max_circuit_gates:      custom.max_circuit_gates
 			max_shots:              custom.max_shots
+			max_qec_shots:          custom.max_qec_shots
 			max_pinn_epochs:        custom.max_pinn_epochs
 			max_pinn_collocation:   custom.max_pinn_collocation
 			max_pinn_hidden_dim:    custom.max_pinn_hidden_dim
 			max_sim_steps:          custom.max_sim_steps
+			max_rl_episodes:        custom.max_rl_episodes
 			max_csv_bytes:          custom.max_csv_bytes
 			max_query_rows:         custom.max_query_rows
+			max_audit_files:        custom.max_audit_files
+			max_gguf_header_bytes:  custom.max_gguf_header_bytes
+			max_docs:               custom.max_docs
+			max_notebook_cells:     custom.max_notebook_cells
+			max_pipeline_nodes:     custom.max_pipeline_nodes
 		}
 	} else {
 		tools.ToolPolicy{
@@ -96,13 +124,14 @@ pub fn new_science_mcp_server(cfg ServerConfig) !&ScienceMCPServer {
 		website_url:           cfg.website_url
 		protocol_version:      mcp.protocol_version_2025_11_25
 		supported_versions:    [mcp.protocol_version_2025_11_25, mcp.protocol_version_2026_07_28]
-		instructions:          'Science MCP exposes strictly bounded, typed scientific tools (vsl, vtl, vql, vdl, vsciml, vsim), read-only ecosystem resources, and agent skills. Arbitrary shell or code execution tools are disabled by design.'
+		instructions:          'Science MCP exposes 32 strictly bounded, typed scientific tools across all 10 Vlang Science domains (vsl, vtl, vdl, vql, vpqc, llama.v, langchainv, vsciml, vsim, studio), interactive WCAG 2.2 AA MCP Apps (ui://vlang-science/*), async Tasks, read-only ecosystem resources, and agent skills. Arbitrary shell or code execution tools are disabled by design.'
 		http_path:             cfg.http_path
 		allowed_origins:       cfg.allowed_origins
 		enable_logging:        cfg.enable_logging
 		enable_skills:         cfg.enable_skills
 		enable_directory_read: cfg.enable_directory_read
 		enable_tasks:          cfg.enable_tasks
+		enable_ui:             cfg.enable_ui
 	)
 
 	srv.set_server_card(mcp.ServerCard{
@@ -132,6 +161,11 @@ pub fn new_science_mcp_server(cfg ServerConfig) !&ScienceMCPServer {
 	}
 	resources.register_default_resources(mut srv, vmodules_roots: vmod_roots)!
 	resources.register_default_prompts(mut srv)!
+	resources.register_default_completions(mut srv)!
+	mut ui_views := []string{}
+	if cfg.enable_ui {
+		ui_views = ui.register_default_ui_resources(mut srv)!
+	}
 	if cfg.enable_skills {
 		skills.register_default_skills(mut srv)!
 	}
@@ -146,11 +180,12 @@ pub fn new_science_mcp_server(cfg ServerConfig) !&ScienceMCPServer {
 	}
 
 	return &ScienceMCPServer{
-		mcp_server:       srv
-		policy:           policy
-		registered_tools: registered
-		metrics_registry: reg
-		rate_limiter:     rl
+		mcp_server:          srv
+		policy:              policy
+		registered_tools:    registered
+		registered_ui_views: ui_views
+		metrics_registry:    reg
+		rate_limiter:        rl
 	}
 }
 
@@ -174,7 +209,7 @@ pub fn (mut s ScienceMCPServer) close() {
 	s.mcp_server.close()
 }
 
-// handle_http_request dispatches a single HTTP MCP request (including Origin validation, optional rate limiting, and metrics).
+// handle_http_request dispatches a single HTTP MCP request (including `/.well-known/mcp/server-card.json`, Origin validation, optional rate limiting, and metrics).
 pub fn (mut s ScienceMCPServer) handle_http_request(req http.Request) http.Response {
 	if mut limiter := s.rate_limiter {
 		if !limiter.allow() {
@@ -197,6 +232,26 @@ pub fn (mut s ScienceMCPServer) handle_http_request(req http.Request) http.Respo
 			return resp
 		}
 	}
+
+	// Alias `/.well-known/mcp/server-card.json` onto the validated Server Card handler.
+	req_path := req.url.all_before('?')
+	if req.method == .get && req_path == well_known_server_card_path {
+		mut resp := http.Response{
+			header: http.new_header_from_map({
+				http.CommonHeader.content_type:  'application/json'
+				http.CommonHeader.cache_control: 'public, max-age=60'
+			})
+			body:   s.server_card_json()
+		}
+		resp.set_status(.ok)
+		mut total := s.metrics_registry.counter('science_mcp_http_requests_total')
+		total.add(1.0, {
+			'method': req.method.str()
+			'status': '200'
+		})
+		return resp
+	}
+
 	resp := s.mcp_server.handle_http_request(req)
 	mut total := s.metrics_registry.counter('science_mcp_http_requests_total')
 	total.add(1.0, {
@@ -206,9 +261,11 @@ pub fn (mut s ScienceMCPServer) handle_http_request(req http.Request) http.Respo
 	return resp
 }
 
-// http_handler returns an `http.Handler` for mounting Science MCP inside an existing HTTP server.
+// http_handler returns an `http.Handler` for mounting Science MCP (including metrics, rate limiting, and `/.well-known/mcp/server-card.json`) inside an existing HTTP server such as Vlang Science Studio.
 pub fn (mut s ScienceMCPServer) http_handler() http.Handler {
-	return s.mcp_server.http_handler()
+	return ScienceMcpHttpHandler{
+		server: s
+	}
 }
 
 // server_card_path returns the HTTP discovery endpoint path for the MCP Server Card.
@@ -237,6 +294,11 @@ pub fn (s &ScienceMCPServer) rate_limit_stats() ratelimit.BucketStats {
 // list_tool_names returns the registered MCP tool identifiers.
 pub fn (s &ScienceMCPServer) list_tool_names() []string {
 	return s.registered_tools.clone()
+}
+
+// list_ui_views returns the registered `ui://vlang-science/*` MCP Apps view URIs.
+pub fn (s &ScienceMCPServer) list_ui_views() []string {
+	return s.registered_ui_views.clone()
 }
 
 // InProcessTransport bridges an `mcp.Client` directly to `ScienceMCPServer` via `handle_http_request` without sockets.
@@ -273,6 +335,11 @@ pub fn (mut t InProcessTransport) send(message string) ! {
 				p := json.decode[json.Any](req_msg.params) or { json.Any(map[string]json.Any{}) }
 				if uri_val := p.as_map()['uri'] {
 					header.add_custom('Mcp-Name', uri_val.str()) or {}
+				}
+			} else if req_msg.method in ['tasks/get', 'tasks/update', 'tasks/cancel'] {
+				p := json.decode[json.Any](req_msg.params) or { json.Any(map[string]json.Any{}) }
+				if tid_val := p.as_map()['taskId'] {
+					header.add_custom('Mcp-Name', tid_val.str()) or {}
 				}
 			}
 		}

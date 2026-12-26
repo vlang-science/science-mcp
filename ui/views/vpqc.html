@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VPQC Post-Quantum Auditor - Vlang Science MCP App</title>
+<style>
+:root {
+  --bg: #0f172a;
+  --surface: #1e293b;
+  --border: #334155;
+  --text: #f8fafc;
+  --muted: #cbd5e1;
+  --accent: #fbbf24;
+  --focus: #fde047;
+}
+@media (prefers-color-scheme: light) {
+  :root[data-theme="light"] {
+    --bg: #ffffff;
+    --surface: #f1f5f9;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #334155;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 16px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, sans-serif;
+  line-height: 1.5;
+}
+a:focus-visible, button:focus-visible, summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+}
+h1 {
+  font-size: 1.15rem;
+  margin: 0;
+  color: var(--accent);
+}
+.subtitle {
+  margin: 2px 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.controls {
+  display: flex;
+  gap: 8px;
+}
+button {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+button:hover {
+  border-color: var(--accent);
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+.status {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+th, td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  word-break: break-word;
+}
+th {
+  color: var(--accent);
+}
+pre {
+  margin: 0;
+  overflow-x: auto;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>VPQC Post-Quantum Auditor</h1>
+    <p class="subtitle">NIST FIPS 203/204/205 Parameters & NIST IR 8547 Migration Readiness (Zero Secrets)</p>
+  </div>
+  <div class="controls">
+    <button id="btn-mode" type="button" aria-label="Toggle fullscreen display mode">Fullscreen</button>
+    <button id="btn-copy" type="button" aria-label="Copy JSON result to clipboard">Copy JSON</button>
+  </div>
+</header>
+<main>
+  <section class="card" role="region" aria-label="Status">
+    <p id="status" class="status" aria-live="polite">Displays key/ciphertext/signature byte budgets and NIST IR 8547 cryptographic migration findings with zero private-key export.</p>
+  </section>
+  <section class="card" role="region" aria-label="Visualization">
+    <div id="viz"></div>
+  </section>
+  <section class="card" role="region" aria-label="Structured Data Table">
+    <table>
+      <thead><tr><th scope="col">Field</th><th scope="col">Value</th></tr></thead>
+      <tbody id="kv-body"><tr><td colspan="2">Awaiting MCP tool result...</td></tr></tbody>
+    </table>
+  </section>
+  <details class="card">
+    <summary>Raw JSON Payload</summary>
+    <pre id="raw-json">{}</pre>
+  </details>
+</main>
+<script>
+(function() {
+  var lastPayload = {};
+  var displayMode = "inline";
+  function esc(s) {
+    return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  }
+  function defaultSvg(msg) {
+    return '<svg viewBox="0 0 640 96" role="img" aria-label="' + esc(msg) + '" width="100%" height="96">' +
+      '<rect x="4" y="4" width="632" height="88" rx="8" fill="#0f172a" stroke="#334155"/>' +
+      '<text x="320" y="53" text-anchor="middle" fill="#cbd5e1" font-size="13" font-family="system-ui,sans-serif">' + esc(msg) + '</text></svg>';
+  }
+  function barPlotSvg(vals, label, color) {
+    var w = 640, h = 180, pad = 24;
+    var maxAbs = 1e-9;
+    for (var i = 0; i < vals.length; i++) maxAbs = Math.max(maxAbs, Math.abs(Number(vals[i]) || 0));
+    var bw = Math.max(8, Math.floor((w - pad * 2) / Math.max(1, vals.length)) - 4);
+    var out = '<svg viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="' + esc(label) + '" width="100%" height="' + h + '">';
+    out += '<line x1="' + pad + '" y1="' + (h - pad) + '" x2="' + (w - pad) + '" y2="' + (h - pad) + '" stroke="#475569"/>';
+    for (var j = 0; j < vals.length; j++) {
+      var v = Math.abs(Number(vals[j]) || 0);
+      var bh = Math.max(2, Math.round((v / maxAbs) * (h - pad * 2 - 12)));
+      var x = pad + j * (bw + 4);
+      var y = h - pad - bh;
+      out += '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="' + bh + '" rx="2" fill="' + color + '"><title>' + esc(vals[j]) + '</title></rect>';
+    }
+    out += '</svg>';
+    return out;
+  }
+  function linePlotSvg(vals, label, color) {
+    var w = 640, h = 180, pad = 24;
+    var minV = Infinity, maxV = -Infinity;
+    for (var i = 0; i < vals.length; i++) { var n = Number(vals[i]) || 0; minV = Math.min(minV, n); maxV = Math.max(maxV, n); }
+    var span = (maxV - minV) || 1;
+    var pts = [];
+    for (var j = 0; j < vals.length; j++) {
+      var x = pad + (j / Math.max(1, vals.length - 1)) * (w - pad * 2);
+      var y = h - pad - (((Number(vals[j]) || 0) - minV) / span) * (h - pad * 2);
+      pts.push(x.toFixed(1) + ',' + y.toFixed(1));
+    }
+    return '<svg viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="' + esc(label) + '" width="100%" height="' + h + '">' +
+      '<polyline fill="none" stroke="' + color + '" stroke-width="2.5" points="' + pts.join(' ') + '"/></svg>';
+  }
+  function renderDomainSvg(data) {
+       var sizes = [Number(data.public_key_bytes || 0), Number(data.ciphertext_bytes || data.signature_bytes || 0), Number(data.shared_secret_bytes || 0)].filter(function(v){ return v > 0; });
+       if (sizes.length) return barPlotSvg(sizes, "VPQC public artifact byte sizes", "#fbbf24");
+       return defaultSvg("VPQC read-only audit & zero-secret self-test view");
+     }
+  function render(data) {
+    lastPayload = data || {};
+    document.getElementById("viz").innerHTML = renderDomainSvg(lastPayload);
+    document.getElementById("raw-json").textContent = JSON.stringify(lastPayload, null, 2);
+    var body = document.getElementById("kv-body");
+    var keys = Object.keys(lastPayload);
+    if (!keys.length) {
+      body.innerHTML = '<tr><td colspan="2">No fields in payload.</td></tr>';
+      return;
+    }
+    var rows = "";
+    for (var i = 0; i < Math.min(keys.length, 24); i++) {
+      var k = keys[i], v = lastPayload[k];
+      var s = typeof v === "object" ? JSON.stringify(v) : String(v);
+      if (s.length > 160) s = s.slice(0, 157) + "...";
+      rows += "<tr><td>" + esc(k) + "</td><td>" + esc(s) + "</td></tr>";
+    }
+    body.innerHTML = rows;
+  }
+  function post(method, params, id) {
+    if (!window.parent || window.parent === window) return;
+    var msg = { jsonrpc: "2.0", method: method, params: params || {} };
+    if (id !== undefined) msg.id = id;
+    window.parent.postMessage(msg, "*");
+  }
+  window.addEventListener("message", function(ev) {
+    var msg = ev.data;
+    if (!msg || typeof msg !== "object") return;
+    if (msg.method === "ui/notifications/host-context-changed" && msg.params && msg.params.theme) {
+      document.documentElement.setAttribute("data-theme", msg.params.theme);
+    } else if (msg.method === "ui/notifications/tool-input") {
+      document.getElementById("status").textContent = "Running tool...";
+    } else if (msg.method === "ui/notifications/tool-result" && msg.params) {
+      document.getElementById("status").textContent = msg.params.isError ? "Tool returned an error." : "Tool completed.";
+      var parsed = msg.params.structuredContent || null;
+      if (!parsed && Array.isArray(msg.params.content) && msg.params.content[0] && msg.params.content[0].text) {
+        try { parsed = JSON.parse(msg.params.content[0].text); } catch (_) { parsed = { text: msg.params.content[0].text }; }
+      }
+      render(parsed || {});
+      post("ui/notifications/size-changed", { width: document.body.scrollWidth, height: document.body.scrollHeight });
+    }
+  });
+  document.getElementById("btn-mode").addEventListener("click", function() {
+    displayMode = displayMode === "inline" ? "fullscreen" : "inline";
+    post("ui/request-display-mode", { mode: displayMode }, "mode-1");
+  });
+  document.getElementById("btn-copy").addEventListener("click", function() {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(JSON.stringify(lastPayload, null, 2));
+      document.getElementById("status").textContent = "Copied JSON payload.";
+    }
+  });
+  render({});
+  post("ui/initialize", {
+    protocolVersion: "2026-01-26",
+    appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
+    appInfo: { name: "vlang-science-vpqc", version: "0.2.0" }
+  }, "init-1");
+  post("ui/notifications/initialized", {});
+})();
+</script>
+</body>
+</html>

@@ -51,7 +51,7 @@ if [[ ${stats_mode} -eq 1 ]]; then
 fi
 
 if [[ ${examples_only} -eq 0 ]]; then
-    packages=(skills resources tools server)
+    packages=(skills resources ui tools server)
     cd "${VMODULES_PARENT}"
     for pkg in "${packages[@]}"; do
         echo "==> Testing ./${MODULE_IMPORT_DIR}/${pkg}"
@@ -59,6 +59,15 @@ if [[ ${examples_only} -eq 0 ]]; then
     done
     find "${REPO_ROOT}" -type f \( -name '*_test' -o -name '*_test.exe' \) -delete
     echo "All science-mcp package tests passed."
+
+    echo "==> Building & smoke-testing CLI ./${MODULE_IMPORT_DIR}/cmd/science-mcp"
+    cli_bin="${REPO_ROOT}/cmd/science-mcp/science-mcp.bin"
+    VJOBS=1 v "${flags[@]}" -o "${cli_bin}" "./${MODULE_IMPORT_DIR}/cmd/science-mcp"
+    "${cli_bin}" --version > /dev/null
+    "${cli_bin}" --list-tools > /dev/null
+    "${cli_bin}" --server-card > /dev/null
+    rm -f "${cli_bin}"
+    echo "CLI smoke checks passed."
 fi
 
 if [[ ${skip_examples} -eq 0 ]]; then
