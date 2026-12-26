@@ -26,16 +26,27 @@ pub:
 	vmodules_roots         []string
 	max_matrix_dim         int = 256
 	max_ode_steps          int = 5000
+	max_fft_len            int = 4096
+	max_stats_len          int = 10_000
+	max_tensor_elems       int = 4096
 	max_statevector_qubits int = 14
+	max_density_qubits     int = 8
 	max_stabilizer_qubits  int = 100
 	max_circuit_gates      int = 2000
 	max_shots              int = 4096
+	max_qec_shots          int = 2000
 	max_pinn_epochs        int = 500
 	max_pinn_collocation   int = 64
 	max_pinn_hidden_dim    int = 32
 	max_sim_steps          int = 2000
+	max_rl_episodes        int = 200
 	max_csv_bytes          int = 1_048_576
 	max_query_rows         int = 10_000
+	max_audit_files        int = 500
+	max_gguf_header_bytes  int = 4_194_304
+	max_docs               int = 256
+	max_notebook_cells     int = 256
+	max_pipeline_nodes     int = 128
 }
 
 // default_tool_policy constructs a bounded `ToolPolicy` anchored to `workspace_root`.
@@ -51,8 +62,7 @@ pub fn is_forbidden_exec_tool(name string) bool {
 	return normalized in forbidden_exec_tool_names
 }
 
-// validate_workspace_path resolves `rel_path` strictly inside `workspace_root`, rejecting traversal and symlink escapes.
-pub fn validate_workspace_path(workspace_root string, rel_path string) !string {
+fn validate_workspace_entry(workspace_root string, rel_path string, expect_dir bool) !string {
 	if workspace_root.trim_space() == '' {
 		return error('tools.validate_workspace_path: workspace_root is not configured')
 	}
@@ -85,18 +95,34 @@ pub fn validate_workspace_path(workspace_root string, rel_path string) !string {
 	if canon_root == '' {
 		return error('tools.validate_workspace_path: filesystem root `/` is not an allowed workspace_root')
 	}
-	joined := os.join_path(canon_root, trimmed)
+	joined := if trimmed == '.' { canon_root } else { os.join_path(canon_root, trimmed) }
 	if !os.exists(joined) {
-		return error('tools.validate_workspace_path: file `${trimmed}` not found inside workspace_root')
+		return error('tools.validate_workspace_path: path `${trimmed}` not found inside workspace_root')
 	}
-	if !os.is_file(joined) {
-		return error('tools.validate_workspace_path: `${trimmed}` is not a regular file')
+	if expect_dir {
+		if !os.is_dir(joined) {
+			return error('tools.validate_workspace_path: `${trimmed}` is not a directory')
+		}
+	} else {
+		if !os.is_file(joined) {
+			return error('tools.validate_workspace_path: `${trimmed}` is not a regular file')
+		}
 	}
 	canon_target := os.real_path(joined)
 	if canon_target != canon_root && !canon_target.starts_with(canon_root + '/') {
 		return error('tools.validate_workspace_path: resolved symlink escapes workspace_root')
 	}
 	return canon_target
+}
+
+// validate_workspace_path resolves `rel_path` strictly inside `workspace_root`, rejecting traversal and symlink escapes.
+pub fn validate_workspace_path(workspace_root string, rel_path string) !string {
+	return validate_workspace_entry(workspace_root, rel_path, false)
+}
+
+// validate_workspace_dir resolves `rel_dir` as a directory strictly inside `workspace_root`.
+pub fn validate_workspace_dir(workspace_root string, rel_dir string) !string {
+	return validate_workspace_entry(workspace_root, rel_dir, true)
 }
 
 fn decode_json_object(raw string) !map[string]json.Any {
@@ -213,6 +239,17 @@ fn strict_int(val json.Any, field string) !int {
 	}
 }
 
+fn strict_bool(val json.Any, field string) !bool {
+	match val {
+		bool {
+			return val
+		}
+		else {
+			return error('tools: field `${field}` must be a boolean')
+		}
+	}
+}
+
 fn strict_string(val json.Any, field string) !string {
 	match val {
 		string {
@@ -244,4 +281,54 @@ fn strict_object(val json.Any, field string) !map[string]json.Any {
 			return error('tools: field `${field}` must be an object')
 		}
 	}
+}
+
+fn strict_f64_array(val json.Any, field string, min_len int, max_len int) ![]f64 {
+	raw := strict_array(val, field)!
+	if raw.len < min_len || raw.len > max_len {
+		return error('tools: `${field}` length (${raw.len}) must be in ${min_len}..${max_len}')
+	}
+	mut out := []f64{len: raw.len}
+	for i, item in raw {
+		out[i] = strict_f64(item, '${field}[${i}]')!
+	}
+	return out
+}
+
+fn strict_string_array(val json.Any, field string, min_len int, max_len int) ![]string {
+	raw := strict_array(val, field)!
+	if raw.len < min_len || raw.len > max_len {
+		return error('tools: `${field}` length (${raw.len}) must be in ${min_len}..${max_len}')
+	}
+	mut out := []string{len: raw.len}
+	for i, item in raw {
+		out[i] = strict_string(item, '${field}[${i}]')!
+	}
+	return out
+}
+
+fn strict_matrix_f64(val json.Any, field string, max_rows int, max_cols int) ![][]f64 {
+	rows_raw := strict_array(val, field)!
+	if rows_raw.len == 0 || rows_raw.len > max_rows {
+		return error('tools: `${field}` row count (${rows_raw.len}) must be in 1..${max_rows}')
+	}
+	mut cols := 0
+	mut mat := [][]f64{len: rows_raw.len}
+	for i, r_any in rows_raw {
+		r_arr := strict_array(r_any, '${field}[${i}]')!
+		if i == 0 {
+			cols = r_arr.len
+			if cols == 0 || cols > max_cols {
+				return error('tools: `${field}` column count (${cols}) must be in 1..${max_cols}')
+			}
+		} else if r_arr.len != cols {
+			return error('tools: `${field}` must be rectangular (row ${i} has length ${r_arr.len}, expected ${cols})')
+		}
+		mut row := []f64{len: cols}
+		for j, item in r_arr {
+			row[j] = strict_f64(item, '${field}[${i}][${j}]')!
+		}
+		mat[i] = row
+	}
+	return mat
 }

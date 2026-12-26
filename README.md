@@ -7,7 +7,7 @@
       alt="Science MCP protocol logo"
     >
   </p>
-  <h1>Science MCP — Vlang Science Model Context Protocol Server &amp; Skills</h1>
+  <h1>Science MCP - Vlang Science Model Context Protocol Server, Apps &amp; Skills</h1>
 
 [Vlang Science](https://github.com/vlang-science) |
 [vlang.io](https://vlang.io) |
@@ -27,38 +27,49 @@
 
 </div>
 
-Native [Model Context Protocol](https://modelcontextprotocol.io/) server, bounded scientific tool
-suite, read-only ecosystem resources, and reusable agent skills for the Vlang Science stack—built
-directly on V `0.5.3` (`2ff4c3d`) `vlib/mcp` (`2025-11-25` stateful &amp; `2026-07-28` stateless,
-stdio + Streamable HTTP with `Origin` validation) with **zero arbitrary code execution by
-default**.
+Native [Model Context Protocol](https://modelcontextprotocol.io/) server, 32 bounded scientific
+tools covering all 10 Vlang Science domains, 10 embedded WCAG 2.2 AA MCP Apps
+(`ui://vlang-science/*`), async MCP Tasks, Server Card discovery, `completion/complete`
+autocompletion, read-only ecosystem resources, and 8 reusable agent skills. Built directly on V
+`0.5.3` (`d339825c96`) `vlib/mcp` (`2025-11-25` stateful &amp; `2026-07-28` stateless, stdio +
+Streamable HTTP with `Origin` validation, rate limiting, and Prometheus metrics) with **zero
+arbitrary code execution by default**. Ready to run standalone (`cmd/science-mcp`) or mount
+in-process inside **Vlang Science Studio** via `ScienceMCPServer.http_handler()`.
 
 ## Honest Maturity &amp; Safety Disclosure
 
-- **Vertical Slice (`v0.1.0`):** `science-mcp` is an initial `v0.1.0` release exposing 7 typed,
-  bounded scientific tools, 3 read-only resources, 1 prompt, and 4 agent skills.
+- **Release `v0.2.0`:** Exposes 32 typed, bounded scientific tools across all 10 Vlang Science
+  domains, 10 embedded zero-CDN WCAG 2.2 AA MCP App views (`ui://vlang-science/*`), 3 read-only
+  resources + 1 template, 2 workflow prompts with `completion/complete`, 8 agent skills, and
+  optional async MCP Tasks (`tasks/get`, `tasks/cancel`).
 - **Zero Arbitrary Execution Default (`ADR-008`):** No `run_shell`, `eval_v_code`, or unrestricted
   `os.execute` tool is registered by default.
 - **Hardware &amp; Cryptography Status:** CPU backends are verified in CI; GPU backends (`CUDA`,
   `Vulkan`, `OpenCL`) remain **`hardware-unverified`**; `vpqc` remains **`draft/unaudited`**
-  pending independent cryptographic expert review (and its runtime secrets are never imported);
-  `vsim` runs strictly in `DeploymentMode.simulation_only`.
+  pending independent cryptographic expert review (and zero private keys are ever exported:
+  ephemeral self-tests wrap markers in `x.secret.Secret` and wipe key/shared-secret buffers via
+  `crypto.subtle.secure_zero` and `.zeroize()`); `vsim` runs strictly in
+  `DeploymentMode.simulation_only`.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  Host[MCP Host / Coding Agent] -->|stdio or Streamable HTTP + Origin check| Server[science_mcp.server / vlib/mcp]
-  Server --> Tools[science_mcp.tools: 7 Bounded Typed Tools]
-  Server --> Resources[science_mcp.resources: Read-Only Matrix & ADRs]
-  Server --> Skills[science_mcp.skills: Version-Aware SKILL.md]
-  Tools --> VSL[vsl: la / ode]
-  Tools --> VTL[vtl: tensors via vsciml]
-  Tools --> VDL[vdl: read-only CSV/JSONL]
-  Tools --> VQL[vql: statevector <= 14 / Clifford <= 100]
-  Tools --> VSciML[vsciml: bounded 1D PINN]
-  Tools --> VSim[vsim: simulation-only CartPole + PID]
-  Tools -.->|metadata-only, zero key access| VPQC[vpqc: isolated TCB]
+  Host[MCP Host / Studio / Coding Agent] -->|stdio or Streamable HTTP + Origin check| Server[science_mcp.server / vlib/mcp]
+  Server --> Tools[science_mcp.tools: 32 Bounded Typed Tools + Tasks]
+  Server --> UI[science_mcp.ui: 10 Embedded WCAG 2.2 AA MCP Apps]
+  Server --> Resources[science_mcp.resources: Matrix, ADRs, Prompts, Completions]
+  Server --> Skills[science_mcp.skills: 8 Version-Aware SKILL.md]
+  Tools --> VSL[vsl: la / ode / fft / stats / roots / ml]
+  Tools --> VTL[vtl: svd / cov / autograd / layer flops]
+  Tools --> VDL[vdl: CSV / JSONL / Parquet / lazy / x.sketches]
+  Tools --> VQL[vql: statevector / density / stabilizer / QASM3 / QEC / VQE]
+  Tools --> VPQC[vpqc: zero-secret FIPS 203/204/205 + NIST IR 8547 audit]
+  Tools --> LLM[llama.v: pure-V GGUF header + KV-cache budget]
+  Tools --> LC[langchainv: redacted prompts / x.lsh / evals / OTLP]
+  Tools --> VSciML[vsciml: Poisson & Heat PINN / NeuralODE / SINDy / Laplace UQ]
+  Tools --> VSim[vsim: simulation-only CartPole / DoublePendulum / Arm / MPC / RL]
+  Tools --> Studio[studio: .vnb.json/.ipynb validator / DAG compiler / catalog]
 ```
 
 ## Installation &amp; VPM Symlink Contract
@@ -72,23 +83,23 @@ v install https://github.com/vlang-science/science-mcp
 ln -sfn ~/.vmodules/science-mcp ~/.vmodules/science_mcp
 ```
 
-Pinned dependencies in `v.mod`: `vsl@v0.2.0-beta.6`, `vtl@v0.2.0-beta.6`, `vql@v0.3.0`,
-`vdl@v0.1.0`, `vsciml@v0.1.0`, `vsim@v0.1.0`, and `langchainv@v0.2.0`.
+Pinned dependencies in `v.mod`: `vsl@v0.2.0-beta.7`, `vtl@v0.2.0-beta.7`, `vql@v0.3.0`,
+`vdl@v0.1.0`, `vpqc@v0.4.0`, `vsciml@v0.1.0`, `vsim@v0.1.0`, and `langchainv@v0.2.0`.
 
-## Packages &amp; Bounded Tools
+## Domain Coverage (32 Bounded Tools + 10 MCP Apps)
 
-| Package / Tool | Capabilities &amp; Hard Caps |
-|---|---|
-| `science_mcp.server` | Dual-stack `2025-11-25` &amp; `2026-07-28` MCP server (`vlib/mcp`), stdio + Streamable HTTP (`Origin` validation), `InProcessTransport` |
-| `vsl_solve_linear` | Dense $Ax = b$ via `vsl.la.den_solve` (`1 <= N <= 256`, finite &amp; residual checks) |
-| `vsl_ode_rk45` | Dormand-Prince adaptive RK45 (`harmonic`, `damped`, `exponential`, `max_steps <= 5000`) |
-| `vdl_query_summary` | Read-only CSV/JSONL schema &amp; column summary inside `workspace_root` (`<= 1 MiB`, path-traversal &amp; symlink-escape rejected) |
-| `vql_simulate_circuit` | `vql.sim` circuits (`statevector <= 14` qubits, Clifford `stabilizer <= 100` qubits, OOM-guarded) |
-| `vsciml_pinn_1d` | Bounded 1D Poisson PINN via `vsciml.pinn.solve_poisson_1d` (`epochs <= 500`, `n_collocation <= 64`) |
-| `vsim_step_sim` | Closed-loop `CartPole` + `PIDController` under `SafetyInterlock` (`simulation_only`, `steps <= 2000`) |
-| `ecosystem_version_check` | Reads installed `v.mod` versions, compute maturity tiers, and `vpqc` expert-review gate status |
-| `science_mcp.resources` | Read-only `vlang-science://ecosystem/matrix`, `vlang-science://adrs/index`, `vlang-science://backends/maturity` |
-| `science_mcp.skills` | 4 version-aware reusable agent skills (`skills/*.md`) served via `skills/list` &amp; `skills/get` |
+| Domain | Tools | Linked MCP App (`ui://`) |
+|---|---|---|
+| **VSL** (6) | `vsl_solve_linear`, `vsl_ode_rk45`, `vsl_fft_spectrum`, `vsl_stats_inference`, `vsl_roots_integrate`, `vsl_ml_analyze` | `ui://vlang-science/vsl` |
+| **VTL** (3) | `vtl_tensor_stats`, `vtl_autograd_check`, `vtl_layer_analyzer` | `ui://vlang-science/vtl` |
+| **VDL** (3) | `vdl_query_summary`, `vdl_filter_aggregate`, `vdl_profile_sketches` | `ui://vlang-science/vdl` |
+| **VQL** (4) | `vql_simulate_circuit`, `vql_qasm3_analyze`, `vql_qec_decode`, `vql_variational_qis` | `ui://vlang-science/vql` |
+| **VPQC** (2) | `vpqc_params_selftest`, `vpqc_audit_migration` | `ui://vlang-science/vpqc` |
+| **llama.v / GGUF** (2) | `llama_inspect_gguf`, `llama_memory_budget` | `ui://vlang-science/llm` |
+| **LangChainV** (3) | `langchainv_render_prompt`, `langchainv_dedup_similarity`, `langchainv_eval_trace` | `ui://vlang-science/langchain` |
+| **VSciML** (3) | `vsciml_pinn_1d`, `vsciml_heat_neural_ode`, `vsciml_sindy_uq` | `ui://vlang-science/vsciml` |
+| **VSim** (2) | `vsim_step_sim`, `vsim_robotics_rl` | `ui://vlang-science/vsim` |
+| **Studio &amp; Ecosystem** (4) | `studio_notebook_inspect`, `studio_pipeline_validate`, `studio_template_catalog`, `ecosystem_version_check` | `ui://vlang-science/workbench` |
 
 ## Quick Start
 
@@ -101,7 +112,7 @@ import science_mcp.server
 
 fn main() {
 	mut srv := server.new_science_mcp_server(workspace_root: os.getwd()) or { panic(err) }
-	mut client := srv.connect_in_process('quickstart-client', '0.1.0')
+	mut client := srv.connect_in_process('quickstart-client', '0.2.0')
 	defer {
 		client.close()
 	}
@@ -115,14 +126,18 @@ fn main() {
 }
 ```
 
-## Run as an MCP server
+## Run as Standalone CLI (`cmd/science-mcp`)
 
-Build the standalone server entrypoint and point any MCP client at it:
+Build the standalone CLI binary and connect any MCP client (or mount `srv.http_handler()` in-process inside Vlang Science Studio):
 
 ```bash
-v -prod -o science-mcp examples/stdio_server/main.v
-./science-mcp --stdio            # MCP over stdio
-./science-mcp --http 127.0.0.1:8080  # Streamable HTTP on loopback
+v -prod -o science-mcp cmd/science-mcp
+./science-mcp --version
+./science-mcp --list-tools
+./science-mcp --list-ui
+./science-mcp --server-card
+./science-mcp --stdio                # MCP over stdio (pure JSON-RPC on stdout, logs on stderr)
+./science-mcp --http 127.0.0.1:7337  # Streamable HTTP + /.well-known/mcp/server-card.json
 ```
 
 Client configuration (stdio transport):
@@ -150,7 +165,7 @@ node --test .github/danger/dangerfile.test.mjs
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE).
+MIT. See [`LICENSE`](LICENSE).
 
 [cibadge]: https://github.com/vlang-science/science-mcp/actions/workflows/ci.yml/badge.svg
 [ciurl]: https://github.com/vlang-science/science-mcp/actions/workflows/ci.yml

@@ -131,6 +131,14 @@ jobs:
           ref: main
           path: vdl
 
+      - name: Checkout VPQC dependency
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: vlang-science/vpqc
+          ref: main
+          path: vpqc
+
       - name: Checkout VSciML dependency
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -163,7 +171,7 @@ jobs:
       - name: Setup V modules and science_mcp symlink
         run: |
           mkdir -p "$HOME/.vmodules"
-          for mod in science-mcp vsl vtl vql vdl vsciml vsim langchainv; do
+          for mod in science-mcp vsl vtl vql vdl vpqc vsciml vsim langchainv; do
             mv "./${mod}" "$HOME/.vmodules/${mod}"
           done
           ln -sfn "$HOME/.vmodules/science-mcp" "$HOME/.vmodules/science_mcp"
