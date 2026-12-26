@@ -4,6 +4,7 @@ import json2 as json
 import mcp
 import net.http
 import os
+import ratelimit
 import science_mcp.tools
 
 struct ToolsListEnvelope {
@@ -143,4 +144,75 @@ fn test_http_origin_validation_rejects_untrusted_origin() {
 		data:   '{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"local","version":"1"}}}'
 	})
 	assert ok_resp.status_code == 200
+}
+
+fn test_server_card_discovery_and_validation() {
+	mut srv := new_science_mcp_server()!
+	assert srv.server_card_path() == '/mcp/server-card'
+	card_json := srv.server_card_json()
+	assert card_json.contains(mcp.server_card_schema_url)
+	assert card_json.contains('io.github.vlang-science/science-mcp')
+	assert card_json.contains('2025-11-25')
+	assert card_json.contains('2026-07-28')
+
+	resp := srv.handle_http_request(http.Request{
+		method: .get
+		url:    '/mcp/server-card'
+		header: http.new_header_from_map({
+			http.CommonHeader.accept: 'application/json'
+		})
+	})
+	assert resp.status_code == 200
+	assert resp.body.contains('io.github.vlang-science/science-mcp')
+	assert resp.body.contains('streamable-http')
+}
+
+fn test_http_rate_limit_and_prometheus_metrics() {
+	mut srv := new_science_mcp_server(
+		rate_limit: ratelimit.TokenBucketConfig{
+			rate_per_sec: 1.0
+			burst:        2
+		}
+	)!
+	req := http.Request{
+		method: .get
+		url:    '/mcp/server-card'
+		header: http.new_header_from_map({
+			http.CommonHeader.accept: 'application/json'
+		})
+	}
+	assert srv.handle_http_request(req).status_code == 200
+	assert srv.handle_http_request(req).status_code == 200
+	limited := srv.handle_http_request(req)
+	assert limited.status_code == 429
+	assert limited.body.contains('-32029')
+
+	stats := srv.rate_limit_stats()
+	assert stats.allowed == 2
+	assert stats.denied == 1
+
+	prom := srv.metrics_prometheus()
+	assert prom.contains('science_mcp_http_requests_total')
+	assert prom.contains('science_mcp_rate_limit_denied_total')
+	assert prom.contains('status="429"')
+}
+
+fn test_2026_server_discover_and_module_resource_template() {
+	mut srv := new_science_mcp_server()!
+	mut client26 := srv.connect_in_process_2026('discover-client', '0.1.0')
+	defer {
+		client26.close()
+	}
+	disc := client26.request_message('server/discover', mcp.empty_object)!
+	assert disc.error.code == 0
+	assert disc.result.contains('2025-11-25')
+	assert disc.result.contains('2026-07-28')
+
+	mod_res := client26.request_message('resources/read', {
+		'uri': 'vlang-science://module/vsl'
+	})!
+	assert mod_res.error.code == 0
+	mod_env := json.decode[ReadResourceEnvelope](mod_res.result)!
+	assert mod_env.contents.len == 1
+	assert mod_env.contents[0].text.contains('"repo":"vsl"')
 }
