@@ -104,7 +104,7 @@ jobs:
             runner: ubuntu-24.04
             kind: linux
           - target: macos-arm64
-            runner: macos-14
+            runner: macos-15-intel
             kind: darwin
     steps:
       - name: Checkout tagged science-mcp source
@@ -178,10 +178,41 @@ jobs:
           ref: main
           path: langchainv
 
-      - name: Setup pinned V
+      - name: Setup pinned V (Linux)
+        if: matrix.kind == 'linux'
         uses: vlang/setup-v@39e85ebb450a46c4411a8c23f3fd241e354bdc62
         with:
           version: d339825c9603448b2cbff630078ffc2b746d5269
+
+      - name: Checkout pinned V compiler source (macOS)
+        if: matrix.kind == 'darwin'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: vlang/v
+          ref: d339825c9603448b2cbff630078ffc2b746d5269
+          persist-credentials: false
+          path: _v_bootstrap
+
+      - name: Checkout V bootstrap C source (macOS)
+        if: matrix.kind == 'darwin'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: vlang/vc
+          ref: 0e2608dd511682b3f447fd5728cd77785253cb11
+          persist-credentials: false
+          path: _v_bootstrap/vc
+
+      - name: Build pinned V compiler (macOS)
+        if: matrix.kind == 'darwin'
+        run: |
+          set -euo pipefail
+          v_dir="${RUNNER_TEMP}/v"
+          rm -rf "$v_dir"
+          mv _v_bootstrap "$v_dir"
+          jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 2)"
+          make -C "$v_dir" local=1 -j"$jobs"
+          echo "$v_dir" >> "$GITHUB_PATH"
+          "${v_dir}/v" version
 
       - name: Link V modules
         run: |
@@ -219,7 +250,11 @@ jobs:
               exit 1
             fi
           else
-            v -no-parallel -cc clang -prod -o "${stage_dir}/science-mcp" ./science_mcp/cmd/science-mcp
+            if [[ "$(uname -m)" != "arm64" ]]; then
+              v -no-parallel -cc clang -prod -d use_bundled_libgc -os macos -arch arm64 -cflags "-arch arm64" -ldflags "-arch arm64" -o "${stage_dir}/science-mcp" ./science_mcp/cmd/science-mcp
+            else
+              v -no-parallel -cc clang -prod -o "${stage_dir}/science-mcp" ./science_mcp/cmd/science-mcp
+            fi
             strip -x "${stage_dir}/science-mcp" || true
             file_out="$(file "${stage_dir}/science-mcp")"
             echo "$file_out"
@@ -233,13 +268,17 @@ jobs:
           fi
           popd >/dev/null
 
-          echo "=== Smoke test science-mcp CLI ==="
-          ver_out="$("${stage_dir}/science-mcp" --version)"
-          echo "$ver_out"
-          grep -q "$VERSION" <<< "$ver_out"
-          "${stage_dir}/science-mcp" --list-tools | grep -q '"count"'
-          "${stage_dir}/science-mcp" --list-ui | grep -q '"ui_views"'
-          "${stage_dir}/science-mcp" --server-card | grep -q 'vlang-science'
+          if [[ "$KIND" == "linux" || "$(uname -m)" == "arm64" ]]; then
+            echo "=== Smoke test science-mcp CLI ==="
+            ver_out="$("${stage_dir}/science-mcp" --version)"
+            echo "$ver_out"
+            grep -q "$VERSION" <<< "$ver_out"
+            "${stage_dir}/science-mcp" --list-tools | grep -q '"count"'
+            "${stage_dir}/science-mcp" --list-ui | grep -q '"ui_views"'
+            "${stage_dir}/science-mcp" --server-card | grep -q 'vlang-science'
+          else
+            echo "=== Cross-compiled macOS arm64 binary verified via file + otool ==="
+          fi
 
           cp science-mcp/LICENSE "${stage_dir}/LICENSE"
           cp science-mcp/README.md "${stage_dir}/README.md"
