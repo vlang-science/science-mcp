@@ -1,0 +1,323 @@
+---
+name: Release
+
+"on":
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v0.2.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+env:
+  VJOBS: "1"
+  V_PIN: "d339825c9603448b2cbff630078ffc2b746d5269" # DevSkim: ignore DS173237
+
+jobs:
+  verify:
+    name: Verify tag and manifest alignment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - name: Resolve release tag
+        id: tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            TAG="$INPUT_TAG"
+          elif [[ "$REF_TYPE" == "tag" ]]; then
+            TAG="$REF_NAME"
+          else
+            echo "::error::Unsupported trigger context ($EVENT_NAME / $REF_TYPE)" >&2
+            exit 1
+          fi
+          if ! [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+            echo "::error::Tag '$TAG' does not match SemVer vX.Y.Z" >&2
+            exit 1
+          fi
+          VERSION="${BASH_REMATCH[1]}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+          persist-credentials: false
+
+      - name: Verify v.mod and CLI version match tag
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 - "$VERSION" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          expected = sys.argv[1]
+          vmod = Path("v.mod").read_text(encoding="utf-8")
+          m_vmod = re.search(r"^\s*version\s*:\s*'([^']+)'", vmod, re.M)
+          if not m_vmod:
+              raise SystemExit("version not found in v.mod")
+          if m_vmod.group(1) != expected:
+              raise SystemExit(f"v.mod version {m_vmod.group(1)!r} != tag version {expected!r}")
+
+          cli_src = Path("cmd/science-mcp/main.v").read_text(encoding="utf-8")
+          m_cli = re.search(r"^\s*const\s+cli_version\s*=\s*'([^']+)'", cli_src, re.M)
+          if not m_cli:
+              raise SystemExit("cli_version not found in cmd/science-mcp/main.v")
+          if m_cli.group(1) != expected:
+              raise SystemExit(f"cli_version {m_cli.group(1)!r} != tag version {expected!r}")
+
+          print(f"Manifest version alignment verified: {expected}")
+          PY
+
+  build:
+    name: Build & package (${{ matrix.target }})
+    needs: verify
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            runner: ubuntu-24.04
+            kind: linux
+          - target: macos-arm64
+            runner: macos-15
+            kind: darwin
+    steps:
+      - name: Checkout tagged science-mcp source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+          persist-credentials: false
+          path: science-mcp
+
+      - name: Checkout VSL dependency
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: vlang-science/vsl
+          ref: main
+          path: vsl
+
+      - name: Checkout VTL dependency
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: vlang-science/vtl
+          ref: main
+          path: vtl
+
+      - name: Checkout VQL dependency
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: vlang-science/vql
+          ref: main
+          path: vql
+
+      - name: Checkout VDL dependency
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: vlang-science/vdl
+          ref: main
+          path: vdl
+
+      - name: Checkout VPQC dependency
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: vlang-science/vpqc
+          ref: main
+          path: vpqc
+
+      - name: Checkout VSciML dependency
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: vlang-science/vsciml
+          ref: main
+          path: vsciml
+
+      - name: Checkout VSim dependency
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: vlang-science/vsim
+          ref: main
+          path: vsim
+
+      - name: Checkout LangChainV dependency
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: vlang-science/langchainv
+          ref: main
+          path: langchainv
+
+      - name: Setup pinned V
+        uses: vlang/setup-v@39e85ebb450a46c4411a8c23f3fd241e354bdc62
+        with:
+          version: d339825c9603448b2cbff630078ffc2b746d5269
+
+      - name: Link V modules
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.vmodules"
+          for mod in science-mcp vsl vtl vql vdl vpqc vsciml vsim langchainv; do
+            ln -sfn "$PWD/${mod}" "$HOME/.vmodules/${mod}"
+          done
+          ln -sfn "$PWD/science-mcp" "$HOME/.vmodules/science_mcp"
+
+      - name: Build, smoke-test, and package science-mcp binary
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          TARGET: ${{ matrix.target }}
+          KIND: ${{ matrix.kind }}
+        run: |
+          set -euo pipefail
+          stage_name="science-mcp-${TAG}-${TARGET}"
+          stage_dir="${RUNNER_TEMP}/${stage_name}"
+          rm -rf "$stage_dir"
+          mkdir -p "$stage_dir" dist
+
+          pushd "$HOME/.vmodules" >/dev/null
+          if [[ "$KIND" == "linux" ]]; then
+            v -no-parallel -cc gcc -prod -cflags -fno-lto -o "${stage_dir}/science-mcp" ./science_mcp/cmd/science-mcp
+            strip "${stage_dir}/science-mcp"
+            file_out="$(file "${stage_dir}/science-mcp")"
+            echo "$file_out"
+            grep -q "ELF 64-bit" <<< "$file_out"
+            grep -q "x86-64" <<< "$file_out"
+            ldd "${stage_dir}/science-mcp"
+            if ldd "${stage_dir}/science-mcp" | grep -q "not found"; then
+              echo "::error::Unresolved shared library in science-mcp binary" >&2
+              exit 1
+            fi
+          else
+            v -no-parallel -cc clang -prod -o "${stage_dir}/science-mcp" ./science_mcp/cmd/science-mcp
+            strip -x "${stage_dir}/science-mcp" || true
+            file_out="$(file "${stage_dir}/science-mcp")"
+            echo "$file_out"
+            grep -q "Mach-O 64-bit executable" <<< "$file_out"
+            grep -q "arm64" <<< "$file_out"
+            otool -L "${stage_dir}/science-mcp"
+            if otool -L "${stage_dir}/science-mcp" | tail -n +2 | grep -E '/Users/runner|/home/runner|thirdparty/tcc|@rpath/libgc'; then
+              echo "::error::Non-portable macOS dylib linkage detected" >&2
+              exit 1
+            fi
+          fi
+          popd >/dev/null
+
+          echo "=== Smoke test science-mcp CLI ==="
+          ver_out="$("${stage_dir}/science-mcp" --version)"
+          echo "$ver_out"
+          grep -q "$VERSION" <<< "$ver_out"
+          "${stage_dir}/science-mcp" --list-tools | grep -q '"count"'
+          "${stage_dir}/science-mcp" --list-ui | grep -q '"ui_views"'
+          "${stage_dir}/science-mcp" --server-card | grep -q 'vlang-science'
+
+          cp science-mcp/LICENSE "${stage_dir}/LICENSE"
+          cp science-mcp/README.md "${stage_dir}/README.md"
+
+          tar -C "$RUNNER_TEMP" -czf "dist/${stage_name}.tar.gz" "$stage_name"
+          if [[ "$KIND" == "linux" ]]; then
+            cp "${stage_dir}/science-mcp" "dist/science-mcp-linux-x86_64"
+          fi
+          ls -lh dist/
+
+      - name: Upload built release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: science-mcp-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Attest & Publish GitHub Release
+    needs: [verify, build]
+    if: ${{ needs.verify.result == 'success' && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download built release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: science-mcp-*
+          path: dist
+          merge-multiple: true
+
+      - name: Validate required assets and generate SHA256SUMS
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cd dist
+          required=(
+            "science-mcp-${TAG}-linux-x86_64.tar.gz"
+            "science-mcp-${TAG}-macos-arm64.tar.gz"
+            "science-mcp-linux-x86_64"
+          )
+          for asset in "${required[@]}"; do
+            if [ ! -s "$asset" ]; then
+              echo "::error::Missing or empty required release asset: $asset" >&2
+              exit 1
+            fi
+          done
+
+          sha256sum -- "${required[@]}" > SHA256SUMS
+          sha256sum -- "science-mcp-linux-x86_64" > science-mcp-linux-x86_64.sha256
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Attest build provenance for release artifacts
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            extra=()
+            if [[ "$TAG" == *-* ]]; then
+              extra+=(--prerelease)
+            fi
+            gh release create "$TAG" --verify-tag --title "Science MCP $TAG" --generate-notes "${extra[@]}" -- dist/*
+          fi
+          gh release view "$TAG" --json url,assets --jq '{url, assets: [.assets[] | {name, size}]}'
