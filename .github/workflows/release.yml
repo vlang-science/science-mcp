@@ -104,7 +104,7 @@ jobs:
             runner: ubuntu-24.04
             kind: linux
           - target: macos-arm64
-            runner: macos-15
+            runner: macos-14
             kind: darwin
     steps:
       - name: Checkout tagged science-mcp source
